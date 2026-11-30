@@ -56,7 +56,6 @@ class HomePage extends StatelessWidget {
                     String thumbUrl = (data['thumbnail']?? mediaUrl).toString();
                     bool isVideo = data['isVideo'] == true || mediaUrl.toLowerCase().contains(".mp4");
                     String title = (data['title']?? data['caption']?? '').toString();
-                    // User ka alag Stream hata diya - yahi chipkata tha
                     String displayName = (data['username'] ?? 'User').toString();
                     if(displayName.contains('@')) displayName = 'User';
                     String photoUrl = (data['userPhoto'] ?? '').toString();
@@ -99,7 +98,7 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   VideoPlayerController? _controller;
   bool _initialized = false;
   bool _isError = false;
-  bool _shouldInit = false;
+  bool _isInitializing = false;
 
   @override
   void initState() {
@@ -108,16 +107,30 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   }
 
   Future<void> _initVideo() async {
-    if(_shouldInit) return;
-    _shouldInit = true;
-    try{
-      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
-      await _controller!.initialize();
-      _controller!.setLooping(true);
-      _controller!.setVolume(0);
-      if(mounted) setState(()=> _initialized = true);
-    }catch(e){
-      if(mounted) setState(()=> _isError = true);
+    if (_isInitializing || _initialized || _isError) return;
+    if (widget.videoUrl.isEmpty || !widget.videoUrl.startsWith('http')) {
+      if (mounted) setState(() => _isError = true);
+      return;
+    }
+    _isInitializing = true;
+    try {
+      final controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+      await controller.initialize();
+      await controller.setLooping(true);
+      await controller.setVolume(0);
+      if (!mounted) {
+        controller.dispose();
+        return;
+      }
+      _controller = controller;
+      setState(() {
+        _initialized = true;
+        _isInitializing = false;
+      });
+      _controller?.play();
+    } catch (e) {
+      _isInitializing = false;
+      if (mounted) setState(() => _isError = true);
     }
   }
 
@@ -139,23 +152,21 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       key: Key(widget.docId),
       onVisibilityChanged: (info) {
         if (info.visibleFraction > 0.7) {
-          if(!_initialized && !_isError) _initVideo().then((_) => _controller?.play());
-          else _controller?.play();
+          if (!_initialized && !_isError) {
+            _initVideo();
+          } else {
+            _controller?.play();
+          }
         } else {
           _controller?.pause();
-          if(info.visibleFraction == 0 && _initialized) {
-             _controller?.dispose();
-             _controller = null;
-             _initialized = false;
-             _shouldInit = false;
-          }
+          // Yaha dispose HATA DIYA - sirf pause karenge, taaki wapas aane pe turant chale
         }
       },
       child: InkWell(
         onTap: () {
           _controller?.pause();
           pauseReelsNotifier.value = true;
-          Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(myReels: widget.docs, initialIndex: widget.index))).then((_){
+          Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(myReels: widget.docs, initialIndex: widget.index))).then((_) {
             pauseReelsNotifier.value = false;
           });
         },
