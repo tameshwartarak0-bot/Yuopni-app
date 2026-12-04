@@ -3,6 +3,15 @@ on:
   push:
     branches: [ main, master ]
 
+# Ye line sabse important hai - purana build auto cancel hoga
+concurrency:
+  group: build-yuopni-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -51,3 +60,19 @@ jobs:
           name: yuopni-apk-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 7
+
+  # Purane builds delete karne wala job
+  cleanup:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete Old Workflow Runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Sirf last 3 runs rakhega, baaki sab delete karega
+          gh run list --workflow "Build Yuopni APK" --limit 100 --json databaseId,headBranch --jq '.[] | select(.headBranch == "master" or .headBranch == "main") | .databaseId' | tail -n +4 | while read run_id; do
+            echo "Deleting old run $run_id"
+            gh run delete $run_id --confirm || true
+          done
