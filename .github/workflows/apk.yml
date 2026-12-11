@@ -71,8 +71,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Sirf last 3 runs rakhega, baaki sab delete karega
-          gh run list --workflow "Build Yuopni APK" --limit 100 --json databaseId,headBranch --jq '.[] | select(.headBranch == "master" or .headBranch == "main") | .databaseId' | tail -n +4 | while read run_id; do
+          # Sirf last 2 runs rakhega, baaki sab delete karega
+          gh run list --workflow "Build Yuopni APK" --repo ${{ github.repository }} --limit 100 --json databaseId,headBranch --jq '.[] | select(.headBranch == "master" or .headBranch == "main") | .databaseId' | tail -n +3 | while read run_id; do
             echo "Deleting old run $run_id"
             gh run delete $run_id --confirm || true
           done
