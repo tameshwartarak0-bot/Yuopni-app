@@ -3,11 +3,6 @@ on:
   push:
     branches: [ main, master ]
 
-# Ye line sabse important hai - purana build auto cancel hoga
-concurrency:
-  group: build-yuopni-apk-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
   actions: write
@@ -71,8 +66,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Sirf last 2 runs rakhega, baaki sab delete karega
-          gh run list --workflow "Build Yuopni APK" --repo ${{ github.repository }} --limit 100 --json databaseId,headBranch --jq '.[] | select(.headBranch == "master" or .headBranch == "main") | .databaseId' | tail -n +3 | while read run_id; do
+          # Sirf last 2 COMPLETED runs rakhega, chalti hui ko haath nahi lagayega
+          gh run list --workflow "Build Yuopni APK" --repo ${{ github.repository }} --limit 100 --json databaseId,headBranch,status --jq '.[] | select((.headBranch == "master" or .headBranch == "main") and .status == "completed") | .databaseId' | tail -n +3 | while read run_id; do
             echo "Deleting old run $run_id"
             gh run delete $run_id --confirm || true
           done
