@@ -21,6 +21,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          flutter-version: '3.24.5'
           cache: true
 
       - name: Decode Keystore
@@ -34,11 +35,17 @@ jobs:
 
       - name: Create key.properties
         run: |
-          echo "storeFile=upload-keystore.jks" > android/app/key.properties
-          echo "storePassword=yuopni123" >> android/app/key.properties
-          echo "keyPassword=yuopni123" >> android/app/key.properties
-          echo "keyAlias=yuopni" >> android/app/key.properties
-          cp android/app/key.properties android/key.properties
+          if [ -f android/app/upload-keystore.jks ]; then
+            echo "storeFile=upload-keystore.jks" > android/key.properties
+            echo "storePassword=yuopni123" >> android/key.properties
+            echo "keyPassword=yuopni123" >> android/key.properties
+            echo "keyAlias=yuopni" >> android/key.properties
+            cp android/key.properties android/app/key.properties
+            echo "key.properties created"
+          else
+            echo "No keystore found, skipping key.properties"
+            rm -f android/key.properties android/app/key.properties
+          fi
 
       - name: Clean & Get Packages
         run: |
@@ -47,7 +54,7 @@ jobs:
           flutter pub get
 
       - name: Build APK
-        run: flutter build apk --release --android-skip-build-dependency-validation
+        run: flutter build apk --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -56,7 +63,6 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 7
 
-  # Purane builds delete karne wala job
   cleanup:
     needs: build
     if: always()
@@ -66,7 +72,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Sirf last 2 COMPLETED runs rakhega, chalti hui ko haath nahi lagayega
           gh run list --workflow "Build Yuopni APK" --repo ${{ github.repository }} --limit 100 --json databaseId,headBranch,status --jq '.[] | select((.headBranch == "master" or .headBranch == "main") and .status == "completed") | .databaseId' | tail -n +3 | while read run_id; do
             echo "Deleting old run $run_id"
             gh run delete $run_id --confirm || true
