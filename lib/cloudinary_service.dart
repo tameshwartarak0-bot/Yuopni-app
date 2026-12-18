@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:image_picker/image_picker.dart';
 
 class CloudinaryService {
-  static const String cloudName = "tfqyw...";
+  static const String cloudName = "tfqywhyb";
   static const String uploadPreset = "yuopni_upload";
 
   static Future<String?> pickAndUpload() async {
