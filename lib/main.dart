@@ -48,7 +48,7 @@ class _YuopniAppState extends State<YuopniApp> {
   }
 
   void _handleLink(Uri uri) async {
-    bool isOurLink = uri.host.contains("yuopni-1c5e9") || uri.scheme == "yuopni";
+    bool isOurLink = uri.host.contains("yuopni-app") || uri.scheme == "yuopni";
     if (!isOurLink) return;
     String? videoId = uri.queryParameters['id']?.trim();
     if (videoId == null || videoId.isEmpty) return;
