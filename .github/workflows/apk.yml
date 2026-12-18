@@ -1,7 +1,6 @@
 name: Build Yuopni APK
 on:
-  push:
-    branches: [ main, master ]
+  workflow_dispatch:
 
 permissions:
   contents: read
