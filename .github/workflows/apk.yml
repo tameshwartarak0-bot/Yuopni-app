@@ -71,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh run list --workflow "Build Yuopni APK" --repo ${{ github.repository }} --limit 100 --json databaseId,headBranch,status --jq '.[] | select((.headBranch == "master" or .headBranch == "main") and .status == "completed") | .databaseId' | tail -n +3 | while read run_id; do
+          gh run list --workflow "Build Yuopni APK" --repo ${{ github.repository }} --limit 100 --json databaseId,headBranch,status --jq '.[] | select((.headBranch == "master" or .headBranch == "main") and .status == "completed" and .databaseId != ${{ github.run_id }}) | .databaseId' | tail -n +4 | while read run_id; do
             echo "Deleting old run $run_id"
             gh run delete $run_id --confirm || true
           done
