@@ -11,10 +11,11 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:http/http.dart' as http;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'upload_page.dart';
 import '../data/songs_data.dart';
 // ignore: unused_import
-import 'main_screen.dart'; 
+import 'main_screen.dart';
 
 class CameraPage extends StatefulWidget {
   const CameraPage({super.key});
@@ -49,15 +50,14 @@ class _CameraPageState extends State<CameraPage> {
     {"name": "Natural", "filter": ColorFilter.matrix([1.05, 0, 0, 0, 3, 0, 1.05, 0, 0, 3, 0, 0, 1.05, 0, 3, 0, 0, 0, 1, 0])},
   ];
 
-  // === AI ADDED - START ===
+  // === AI - Face Detection + Sticker + Beauty ===
   late final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: true, enableLandmarks: true, performanceMode: FaceDetectorMode.fast));
   List<Face> _faces = [];
   bool _isDetecting = false;
   String _selectedSticker = "None";
-  double _beautyLevel = 0.7; // 0 to 1, Auto Face Clear
+  double _beautyLevel = 0.7;
   final List<String> _stickers = ["None", "😎", "🐶", "👑", "❤️", "✨", "😇"];
 
-  // Auto Beauty Filter - Face milte hi Clear filter tez ho jata hai
   ColorFilter get _autoBeautyFilter {
     if (_faces.isEmpty) return _filters[_selectedFilter]['filter'] as ColorFilter;
     double b = _beautyLevel * 15;
@@ -104,37 +104,33 @@ class _CameraPageState extends State<CameraPage> {
     } catch (_) { return null; }
   }
 
-  // Sticker ko face ke upar chipkane wala widget
   List<Widget> _buildStickers(Size screen) {
     if (_selectedSticker == "None" || _faces.isEmpty) return [];
     return _faces.map((face) {
       final rect = face.boundingBox;
-      // Preview full screen hai, isliye scale kiya
       double scaleX = screen.width / 720;
       double scaleY = screen.height / 1280;
       double left = rect.left * scaleX;
       double top = rect.top * scaleY;
       double w = rect.width * scaleX;
       double h = rect.height * scaleY;
-      String emoji = _selectedSticker;
       double eTop = top - h * 0.35;
       double eLeft = left + w * 0.15;
       if (_selectedSticker == "😎") { eTop = top + h * 0.15; eLeft = left; }
       if (_selectedSticker == "❤️") { eTop = top - h * 0.25; eLeft = left + w * 0.7; }
-      return Positioned(left: eLeft, top: eTop, width: w * 0.8, height: h * 0.5, child: FittedBox(fit: BoxFit.contain, child: Text(emoji, style: const TextStyle(fontSize: 80))));
+      return Positioned(left: eLeft, top: eTop, width: w * 0.8, height: h * 0.5, child: FittedBox(fit: BoxFit.contain, child: Text(_selectedSticker, style: const TextStyle(fontSize: 80))));
     }).toList();
   }
 
   void _showStickerSheet() {
     showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1A1A1A), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (_) => Container(padding: const EdgeInsets.all(16), height: 160, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10)))), const SizedBox(height: 12), const Text("AI Stickers - Face pe Auto Chipkega", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 12), Expanded(child: ListView.builder(scrollDirection: Axis.horizontal, itemCount: _stickers.length, itemBuilder: (_, i) { bool sel = _selectedSticker == _stickers[i]; return GestureDetector(onTap: () { if (mounted) setState(() => _selectedSticker = _stickers[i]); Navigator.pop(context); }, child: Container(margin: const EdgeInsets.only(right: 10), width: 60, height: 60, decoration: BoxDecoration(color: sel ? Colors.pink : Colors.white24, shape: BoxShape.circle, border: Border.all(color: sel ? Colors.pinkAccent : Colors.transparent, width: 2)), child: Center(child: Text(_stickers[i] == "None" ? "✖️" : _stickers[i], style: const TextStyle(fontSize: 28))))); }))]))));
   }
-  // === AI ADDED - END ===
 
-  @override void initState(){ 
-    super.initState(); 
+  @override void initState(){
+    super.initState();
     try { pauseReelsNotifier.value = true; } catch(_){}
-    _initCamOnce(); 
-    _audio.setLoopMode(LoopMode.one); 
+    _initCamOnce();
+    _audio.setLoopMode(LoopMode.one);
   }
 
   Future<void> _initCamOnce() async {
@@ -150,7 +146,7 @@ class _CameraPageState extends State<CameraPage> {
         _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.high, enableAudio: true);
         await _cam!.initialize();
         if(mounted) setState(()=>_init=true);
-        _startFaceDetection(); // === AI ADDED ===
+        _startFaceDetection();
       }
     } catch(e) {
       debugPrint("Camera init error: $e");
@@ -159,14 +155,14 @@ class _CameraPageState extends State<CameraPage> {
 
   Future<void> _switchCamera() async {
     if(_cameras.length < 2) return;
-    await _stopFaceDetection(); // === AI ADDED ===
+    await _stopFaceDetection();
     if(mounted) setState(()=>_init=false);
     _selectedCam = _selectedCam == 0? 1 : 0;
     await _cam?.dispose();
     _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.high, enableAudio: true);
     await _cam!.initialize();
     if(mounted) setState(()=>_init=true);
-    _startFaceDetection(); // === AI ADDED ===
+    _startFaceDetection();
   }
 
   void _startTimer(){ _sec=0; _timer?.cancel(); _timer=Timer.periodic(const Duration(seconds:1),(_){ if(mounted) setState(()=>_sec++); }); }
@@ -178,25 +174,34 @@ class _CameraPageState extends State<CameraPage> {
     if(_isRec){
       try{
         final f=await _cam!.stopVideoRecording();
-        _stopTimer(); 
-        if(mounted) setState((){_isRec=false; _file=f;}); 
+        await _audio.stop();
+        _stopTimer();
+        if(mounted) setState((){_isRec=false; _file=f;});
         await _preview();
-        _startFaceDetection(); // === AI ADDED ===
+        _startFaceDetection();
       }catch(e){ _stopTimer(); if(mounted) setState(()=>_isRec=false); }
     }else{
       try{
-        await _stopFaceDetection(); // === AI ADDED - Recording me stream band ===
+        await _stopFaceDetection();
+        if(_song != "No Song"){
+          String url = await _getRealUrl(_song);
+          _currentSongUrl = url;
+          await _audio.stop();
+          await _audio.setUrl(url);
+          await _audio.seek(Duration(seconds: _songStart.toInt()));
+          await _audio.play();
+        }
         await _cam!.startVideoRecording();
-        _startTimer(); 
+        _startTimer();
         if(mounted) setState(()=>_isRec=true);
       }catch(e){}
     }
   }
 
-  Future<void> _takePhoto() async { 
+  Future<void> _takePhoto() async {
     if(_cam==null || !_cam!.value.isInitialized) return;
     try{
-      final f=await _cam!.takePicture(); 
+      final f=await _cam!.takePicture();
       if(mounted) setState(()=>_file=f);
     }catch(e){}
   }
@@ -217,6 +222,7 @@ class _CameraPageState extends State<CameraPage> {
     return "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3";
   }
 
+  // === PREVIEW - Sahi Volume ===
   Future<void> _preview() async {
     if(_file==null) return;
     if(_file!.path.endsWith(".jpg") || _file!.path.endsWith(".jpeg") || _file!.path.endsWith(".png")) return;
@@ -225,10 +231,16 @@ class _CameraPageState extends State<CameraPage> {
       _vCtrl = VideoPlayerController.file(File(_file!.path));
       await _vCtrl!.initialize();
       await _vCtrl!.setLooping(true);
-      if(_song!="No Song") await _vCtrl!.setVolume(0);
-      await _vCtrl!.play();
-      if(mounted) setState((){});
-      if(_song!="No Song") await _playSongWithVideo();
+      if(_song != "No Song"){
+        await _vCtrl!.setVolume(0); // Song hai to video ki awaaz band, song bajega
+        await _vCtrl!.play();
+        if(mounted) setState((){});
+        await _playSongWithVideo();
+      } else {
+        await _vCtrl!.setVolume(1); // No Song hai to background voice / teri awaaz chalegi
+        await _vCtrl!.play();
+        if(mounted) setState((){});
+      }
     }catch(e){}
   }
 
@@ -314,17 +326,33 @@ class _CameraPageState extends State<CameraPage> {
     showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1A1A1A), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (_) => Container(padding: const EdgeInsets.all(16), height: 140, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Center(child: Container(width:40,height:4,decoration:BoxDecoration(color:Colors.white24,borderRadius:BorderRadius.circular(10)))), const SizedBox(height:12), const Text("Beauty Filters", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height:12), Expanded(child: ListView.builder(scrollDirection: Axis.horizontal, itemCount: _filters.length, itemBuilder: (_, i){ bool sel = _selectedFilter == i; return GestureDetector(onTap: (){ if(mounted) setState(()=>_selectedFilter=i); Navigator.pop(context); }, child: Container(margin: const EdgeInsets.only(right:10), child: Column(children:[Container(width:60,height:60, decoration: BoxDecoration(color: sel? Colors.pink : Colors.white24, shape: BoxShape.circle, border: Border.all(color: sel? Colors.pinkAccent : Colors.transparent, width:2)), child: Icon(Icons.face_retouching_natural, color: sel? Colors.white : Colors.white70)), const SizedBox(height:5), Text(_filters[i]['name'], style: TextStyle(color: sel? Colors.pink : Colors.white70, fontSize:12))]))) ;}))])));
   }
 
+  // === UPLOAD - Song hai to Mix, No Song hai to Original Voice ===
   Future<void> _goToUpload() async {
     await _audio.stop();
     _timer?.cancel();
     try{ await _vCtrl?.pause(); }catch(_){}
     if(_file==null) return;
     try{
-      File original = File(_file!.path);
-      File fileToSend = original;
-      if(_mode!= "Story"){
-        final newPath = "${Directory.systemTemp.path}/${DateTime.now().millisecondsSinceEpoch}.mp4";
-        fileToSend = await original.copy(newPath);
+      File fileToSend = File(_file!.path);
+      if(_song != "No Song" && _mode != "Story"){
+        // SONG HAI -> Mic ki awaaz hatao, Song mix karo
+        try{
+          String songUrl = _currentSongUrl ?? await _getRealUrl(_song);
+          final songFile = File("${Directory.systemTemp.path}/song_${DateTime.now().millisecondsSinceEpoch}.mp3");
+          final res = await http.get(Uri.parse(songUrl));
+          await songFile.writeAsBytes(res.bodyBytes);
+          final outPath = "${Directory.systemTemp.path}/mixed_${DateTime.now().millisecondsSinceEpoch}.mp4";
+          String cmd = "-i ${_file!.path} -i ${songFile.path} -c:v copy -map 0:v:0 -map 1:a:0 -shortest $outPath";
+          await FFmpegKit.execute(cmd);
+          if(await File(outPath).exists()) fileToSend = File(outPath);
+        }catch(_){}
+      } else {
+        // NO SONG HAI -> Kuch mat karo, original video jaisa hai waisa hi bhejo
+        // Isme teri background voice / bolne wali awaaz waisi hi rahegi
+        if(_mode != "Story"){
+          final newPath = "${Directory.systemTemp.path}/${DateTime.now().millisecondsSinceEpoch}.mp4";
+          fileToSend = await File(_file!.path).copy(newPath);
+        }
       }
       if(mounted){
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_)=> UploadPage(prefile: fileToSend, isVideo: _mode!="Story", isLong: _mode=="Video", songName: _song, songUrl: _currentSongUrl?? "")));
@@ -336,16 +364,16 @@ class _CameraPageState extends State<CameraPage> {
     }
   }
 
-  @override void dispose(){ 
-    _faceDetector.close(); // === AI ADDED ===
-    _cam?.dispose(); 
+  @override void dispose(){
+    _faceDetector.close();
+    _cam?.dispose();
     try{ _vCtrl?.pause(); }catch(_){}
-    _vCtrl?.dispose(); 
-    _timer?.cancel(); 
+    _vCtrl?.dispose();
+    _timer?.cancel();
     try{ _audio.stop(); }catch(_){}
-    _audio.dispose(); 
+    _audio.dispose();
     try { pauseReelsNotifier.value = false; } catch(_){}
-    super.dispose(); 
+    super.dispose();
   }
 
   @override Widget build(BuildContext context){
@@ -365,9 +393,7 @@ class _CameraPageState extends State<CameraPage> {
       appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text("Create $_mode"), leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: (){ _audio.stop(); try{ pauseReelsNotifier.value=false; }catch(_){} Navigator.pop(context); }), actions: [IconButton(icon: const Icon(Icons.cameraswitch, color: Colors.white), onPressed: _switchCamera), if(_song!="No Song") Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 8), constraints: BoxConstraints(maxWidth: 100), child: Text(_song, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.pink, fontSize: 11)))), IconButton(icon: const Icon(Icons.music_note, color: Colors.white), onPressed: _pickSong)]),
       body: Stack(children:[
         Positioned.fill(child: _init && _cam!=null? ColorFiltered(colorFilter: _autoBeautyFilter, child: CameraPreview(_cam!)) : const Center(child: CircularProgressIndicator(color: Colors.white))),
-        // === AI ADDED - Sticker Overlay ===
         ..._buildStickers(MediaQuery.of(context).size),
-        // === AI ADDED - Beauty Slider ===
         if (_faces.isNotEmpty) Positioned(top: 70, left: 16, right: 16, child: Row(children: [const Icon(Icons.auto_fix_high, color: Colors.white, size: 18), Expanded(child: Slider(value: _beautyLevel, min: 0, max: 1, activeColor: Colors.pink, onChanged: (v) => setState(() => _beautyLevel = v))), Text("${(_beautyLevel * 100).toInt()}%", style: const TextStyle(color: Colors.white, fontSize: 12))])),
         Positioned(top:20,left:0,right:0,child: Row(mainAxisAlignment: MainAxisAlignment.center, children: ["Reel","Video","Story"].map((e)=> GestureDetector(onTap: (){ if(mounted) setState(()=>_mode=e); }, child: Container(margin: const EdgeInsets.symmetric(horizontal:5), padding: const EdgeInsets.symmetric(horizontal:18,vertical:8), decoration: BoxDecoration(color: _mode==e?Colors.white:Colors.white24, borderRadius: BorderRadius.circular(20)), child: Text(e, style: TextStyle(color: _mode==e?Colors.black:Colors.white, fontWeight: FontWeight.bold))))).toList())),
         Positioned(bottom:30,left:0,right:0,child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children:[GestureDetector(onTap: _pickGallery, child: const Column(children:[Icon(Icons.photo_library, color: Colors.white, size:32), SizedBox(height:4), Text("Gallery", style: TextStyle(color: Colors.white, fontSize:12))])), GestureDetector(onTap: _mode=="Story"? _takePhoto : _toggleRec, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _isRec?Colors.red:Colors.white, width:4)), child: Container(padding: const EdgeInsets.all(30), decoration: BoxDecoration(color: _isRec?Colors.red:Colors.white, shape: BoxShape.circle), child: Icon(_mode=="Story"?Icons.camera_alt:Icons.videocam, size:32, color: Colors.black)))), Column(children:[Row(children:[GestureDetector(onTap: _showBeautyFilters, child: Column(children:[Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white24, shape: BoxShape.circle, border: Border.all(color: Colors.pink, width:1)), child: const Icon(Icons.face_retouching_natural, color: Colors.white, size:28)), const SizedBox(height:4), Text(_filters[_selectedFilter]['name'] as String, style: const TextStyle(color: Colors.white, fontSize:12))])), const SizedBox(width: 10), GestureDetector(onTap: _showStickerSheet, child: Column(children:[Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white24, shape: BoxShape.circle, border: Border.all(color: Colors.yellow, width:1)), child: Text(_selectedSticker == "None" ? "🤩" : _selectedSticker, style: const TextStyle(fontSize: 22))), const SizedBox(height:4), const Text("Sticker", style: TextStyle(color: Colors.white, fontSize:12))]))]),])])),
