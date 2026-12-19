@@ -1,0 +1,22 @@
+name: Make New Keystore
+on:
+  workflow_dispatch:
+jobs:
+  make-key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Keystore
+        run: |
+          keytool -genkeypair -v -keystore yuopni-release.keystore -alias yuopni -keyalg RSA -keysize 2048 -validity 10000 -storepass yuopni123 -keypass yuopni123 -dname "CN=Yuopni, OU=Yuopni, O=Yuopni, L=Bhopal, ST=MP, C=IN"
+          echo "----- NEW SHA1 -----"
+          keytool -list -v -keystore yuopni-release.keystore -alias yuopni -storepass yuopni123 | grep SHA1
+          echo "----- KEYSTORE BASE64 COPY KARNA -----"
+          base64 -w 0 yuopni-release.keystore
+          echo ""
+          echo "----- END -----"
+
+      - name: Upload Keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuopni-release-keystore
+          path: yuopni-release.keystore
