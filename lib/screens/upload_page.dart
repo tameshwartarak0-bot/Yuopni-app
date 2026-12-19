@@ -69,7 +69,9 @@ class _UploadPageState extends State<UploadPage> {
   Future<void> _updateNotif(double p, String msg) async {
     if (p < 0) p = 0; if (p > 100) p = 100;
     try { globalUploadProgress.value = p; isUploadingGlobal.value = p < 100; } catch (_) {}
-    await _notif.show(0, 'Yuopni - ${p.toStringAsFixed(0)}% $msg', msg, NotificationDetails(android: AndroidNotificationDetails('yuopni_upload', 'Yuopni Uploads', importance: Importance.low, ongoing: p < 100, autoCancel: p >= 100, showProgress: true, maxProgress: 100, progress: p.toInt(), onlyAlertOnce: true)));
+    try {
+      await _notif.show(0, 'Yuopni - ${p.toStringAsFixed(0)}% $msg', msg, NotificationDetails(android: AndroidNotificationDetails('yuopni_upload', 'Yuopni Uploads', importance: Importance.low, ongoing: p < 100, autoCancel: p >= 100, showProgress: true, maxProgress: 100, progress: p.toInt(), onlyAlertOnce: true)));
+    } catch (_) {}
   }
 
   Future<File> _compressVideo(File file) async {
@@ -81,6 +83,7 @@ class _UploadPageState extends State<UploadPage> {
       if (info != null && info.path != null) {
         File compressed = File(info.path!);
         double comp = compressed.lengthSync() / 1024 / 1024;
+        debugPrint("Compress: ${file.lengthSync() / 1024 / 1024}MB -> ${comp}MB");
         if (comp > 15 && quality == VideoQuality.MediumQuality) {
           VideoCompress.deleteAllCache();
           final info2 = await VideoCompress.compressVideo(compressed.path, quality: VideoQuality.LowQuality, deleteOrigin: false);
@@ -178,30 +181,60 @@ class _UploadPageState extends State<UploadPage> {
     });
   }
 
-  // Sab kuch Cloudinary pe - Reel, Video, Photo sab
+  // FIX - 100% pe atakne wali galti yahi thi
   Future<String> _uploadToCloudinary(File file, bool isVideo, Function(double) onProgress) async {
     dio.Dio dioClient = dio.Dio();
+    dioClient.options.connectTimeout = const Duration(minutes: 5);
+    dioClient.options.receiveTimeout = const Duration(minutes: 5);
+    dioClient.options.sendTimeout = const Duration(minutes: 5);
+
     dio.FormData formData = dio.FormData.fromMap({
       'upload_preset': uploadPreset,
       'file': await dio.MultipartFile.fromFile(file.path),
-      'eager': 'q_auto:low,f_auto,w_480',
-      'eager_async': 'true',
+      // eager wali 2 line HATA DI - yahi 100% pe atka rahi thi
+      // Cloudinary ko Video badalne ko mat bolo, seedha URL le lo
     });
-    var res = await dioClient.post("https://api.cloudinary.com/v1_1/$cloudName/${isVideo ? "video" : "image"}/upload", data: formData, onSendProgress: (s, t) { if (t != 0) { double p = s / t * 100; onProgress(p); _updateNotif(p, "Uploading..."); } });
-    return res.data['secure_url'];
+
+    debugPrint("Cloudinary Upload Start: ${file.path} isVideo=$isVideo");
+    var res = await dioClient.post(
+      "https://api.cloudinary.com/v1_1/$cloudName/${isVideo ? "video" : "image"}/upload",
+      data: formData,
+      onSendProgress: (s, t) {
+        if (t != 0) {
+          double p = s / t * 100;
+          if (p > 100) p = 100;
+          onProgress(p);
+          _updateNotif(p, "Uploading...");
+        }
+      },
+    );
+    debugPrint("Cloudinary Response: ${res.statusCode} ${res.data}");
+    String url = (res.data?['secure_url'] ?? "").toString();
+    if (url.isEmpty) {
+      throw "Cloudinary se URL nahi mila. Preset 'yuopni_upload' ko Unsigned karo. Error: ${res.data}";
+    }
+    return url;
   }
 
   Future<void> _upload() async {
     if (_file == null || _titleCtrl.text.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Title aur file dono chahiye"))); return; }
+    if (_isUploading) return;
     setState(() { _isUploading = true; _progress = 0; });
     try { isUploadingGlobal.value = true; } catch (_) {}
     await _updateNotif(0, "Starting...");
     try {
       File fileToUpload = _file!;
-      if (_isVideo) fileToUpload = await _compressVideo(fileToUpload);
-      // Long ho ya Short - sab Cloudinary pe
-      String url = await _uploadToCloudinary(fileToUpload, _isVideo, (p) { if (mounted) setState(() => _progress = p); });
+      if (_isVideo) {
+        debugPrint("Compress start...");
+        fileToUpload = await _compressVideo(fileToUpload);
+        debugPrint("Compress done: ${fileToUpload.path}");
+      }
 
+      debugPrint("Cloudinary upload start...");
+      String url = await _uploadToCloudinary(fileToUpload, _isVideo, (p) { if (mounted) setState(() => _progress = p); });
+      debugPrint("Cloudinary upload done: $url");
+
+      await _updateNotif(95, "Saving...");
       DocumentReference docRef = FirebaseFirestore.instance.collection('posts').doc();
       String docId = docRef.id;
       await docRef.set({
@@ -216,13 +249,20 @@ class _UploadPageState extends State<UploadPage> {
         'docId': docId, 'shareLink': "https://yuopni.com/video?id=$docId", 'type': _isVideo ? (_isLongVideo ? 'video' : 'reel') : 'post',
         'compressed': true, 'quality': '480p',
       });
+      debugPrint("Firestore save done ✅");
 
       await _notif.cancel(0);
       try { isUploadingGlobal.value = false; globalUploadProgress.value = 0; } catch (_) {}
       _audioPlayer.stop();
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Upload ho gaya! ✅"))); Navigator.pop(context); }
-    } catch (e) { await _notif.cancel(0); try { isUploadingGlobal.value = false; } catch (_) {} if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e"))); }
-    finally { if (mounted) setState(() => _isUploading = false); }
+    } catch (e) {
+      debugPrint("Upload Error: $e");
+      await _notif.cancel(0);
+      try { isUploadingGlobal.value = false; } catch (_) {}
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red, duration: const Duration(seconds: 5)));
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
   }
 
   @override void dispose() { _previewCtrl?.dispose(); _audioPlayer.dispose(); _titleCtrl.dispose(); _descCtrl.dispose(); VideoCompress.dispose(); super.dispose(); }
