@@ -287,17 +287,25 @@ class _CameraPageState extends State<CameraPage> {
     return "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3";
   }
 
+  // iTunes se LIVE - Instagram jaisa, sabhi gaane
   Future<List<Map<String, dynamic>>> _getSongsFromFirebase(String search) async {
+    String q = search.isEmpty ? "arijit singh hindi trending" : search;
     try {
-      var snap = await FirebaseFirestore.instance.collection('songs').limit(200).get();
-      List<Map<String, dynamic>> list = snap.docs.map((d) => d.data()).toList();
-      if (search.isNotEmpty) {
-        list = list.where((s) => (s['name'] ?? "").toString().toLowerCase().contains(search.toLowerCase())).toList();
+      final res = await http.get(Uri.parse("https://itunes.apple.com/search?term=${Uri.encodeComponent(q)}&media=music&limit=50&country=in"));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        List results = data['results'] ?? [];
+        return results.map((e) {
+          return {
+            'name': e['trackName'] ?? "Unknown",
+            'artist': e['artistName'] ?? "",
+            'previewUrl': e['previewUrl'] ?? "",
+            'image': e['artworkUrl100'] ?? "",
+          };
+        }).toList();
       }
-      return list;
-    } catch (_) {
-      return [];
-    }
+    } catch (_) {}
+    return [];
   }
 
   Future<void> _preview() async {
@@ -364,7 +372,7 @@ class _CameraPageState extends State<CameraPage> {
                       const SizedBox(height: 10),
                       TextField(
                         style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(hintText: "Firebase se gaana search karo...", hintStyle: const TextStyle(color: Colors.white54), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+                        decoration: InputDecoration(hintText: "Koi bhi gaana search karo...", hintStyle: const TextStyle(color: Colors.white54), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
                         onChanged: (v) { setModal(() { _search = v; }); },
                       ),
                       const SizedBox(height: 10),
@@ -377,7 +385,7 @@ class _CameraPageState extends State<CameraPage> {
                             }
                             var songs = snap.data ?? [];
                             if (songs.isEmpty) {
-                              return const Center(child: Text("Koi gaana nahi mila - Firebase me songs daalo", style: TextStyle(color: Colors.white54)));
+                              return const Center(child: Text("Koi gaana nahi mila, dusra naam likho", style: TextStyle(color: Colors.white54)));
                             }
                             return ListView.builder(
                               controller: scroll,
@@ -388,7 +396,7 @@ class _CameraPageState extends State<CameraPage> {
                                 String url = (s['previewUrl'] ?? "").toString();
                                 bool selected = _song == name;
                                 return ListTile(
-                                  leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: Colors.pink),
+                                  leading: (s['image'] ?? "").toString().isNotEmpty ? CircleAvatar(backgroundImage: NetworkImage((s['image']).toString())) : const CircleAvatar(child: Icon(Icons.music_note)),
                                   title: Text(name, style: TextStyle(color: selected ? Colors.pink : Colors.white, fontSize: 14)),
                                   subtitle: Text((s['artist'] ?? "").toString(), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                                   trailing: IconButton(
