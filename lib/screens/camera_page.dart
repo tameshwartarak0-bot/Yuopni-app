@@ -11,10 +11,10 @@ import 'package:video_player/video_player.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:http/http.dart' as http;
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:ffmpeg_kit_flutter_min/ffmpeg_kit.dart';
 import 'upload_page.dart';
-import '../data/songs_data.dart';
 // ignore: unused_import
 import 'main_screen.dart';
 
@@ -248,7 +248,7 @@ class _CameraPageState extends State<CameraPage> {
       try {
         await _stopFaceDetection();
         if (_song != "No Song") {
-          String url = await _getRealUrl(_song);
+          String url = _currentSongUrl ?? await _getRealUrl(_song);
           _currentSongUrl = url;
           await _audio.stop();
           await _audio.setUrl(url);
@@ -272,6 +272,7 @@ class _CameraPageState extends State<CameraPage> {
 
   Future<String> _getRealUrl(String name) async {
     if (_cacheUrls.containsKey(name)) return _cacheUrls[name]!;
+    if (_currentSongUrl != null && _currentSongUrl!.isNotEmpty) return _currentSongUrl!;
     try {
       final res = await http.get(Uri.parse("https://itunes.apple.com/search?term=${Uri.encodeComponent(name)}&media=music&limit=1&country=in"));
       if (res.statusCode == 200) {
@@ -284,6 +285,19 @@ class _CameraPageState extends State<CameraPage> {
       }
     } catch (_) {}
     return "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3";
+  }
+
+  Future<List<Map<String, dynamic>>> _getSongsFromFirebase(String search) async {
+    try {
+      var snap = await FirebaseFirestore.instance.collection('songs').limit(200).get();
+      List<Map<String, dynamic>> list = snap.docs.map((d) => d.data()).toList();
+      if (search.isNotEmpty) {
+        list = list.where((s) => (s['name'] ?? "").toString().toLowerCase().contains(search.toLowerCase())).toList();
+      }
+      return list;
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<void> _preview() async {
@@ -309,7 +323,7 @@ class _CameraPageState extends State<CameraPage> {
 
   Future<void> _playSongWithVideo() async {
     try {
-      String url = await _getRealUrl(_song);
+      String url = _currentSongUrl ?? await _getRealUrl(_song);
       _currentSongUrl = url;
       await _audio.stop();
       await _audio.setUrl(url);
@@ -337,7 +351,6 @@ class _CameraPageState extends State<CameraPage> {
       builder: (BuildContext ctx) {
         return StatefulBuilder(
           builder: (BuildContext c2, StateSetter setModal) {
-            List<String> filtered = _search.isEmpty ? allSongs1000.take(200).toList() : allSongs1000.where((s) => s.toLowerCase().contains(_search.toLowerCase())).take(200).toList();
             return DraggableScrollableSheet(
               initialChildSize: 0.8,
               maxChildSize: 0.9,
@@ -351,37 +364,52 @@ class _CameraPageState extends State<CameraPage> {
                       const SizedBox(height: 10),
                       TextField(
                         style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(hintText: "1000 songs me search...", hintStyle: const TextStyle(color: Colors.white54), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+                        decoration: InputDecoration(hintText: "Firebase se gaana search karo...", hintStyle: const TextStyle(color: Colors.white54), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
                         onChanged: (v) { setModal(() { _search = v; }); },
                       ),
                       const SizedBox(height: 10),
                       Expanded(
-                        child: ListView.builder(
-                          controller: scroll,
-                          itemCount: filtered.length,
-                          itemBuilder: (BuildContext c4, int i) {
-                            bool selected = _song == filtered[i];
-                            return ListTile(
-                              leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: Colors.pink),
-                              title: Text(filtered[i], style: TextStyle(color: selected ? Colors.pink : Colors.white, fontSize: 14)),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.play_circle, color: Colors.white70),
-                                onPressed: () async {
-                                  String url = await _getRealUrl(filtered[i]);
-                                  await _audio.stop();
-                                  try { await _audio.setUrl(url); await _audio.play(); } catch (_) {}
-                                },
-                              ),
-                              onTap: () async {
-                                String url = await _getRealUrl(filtered[i]);
-                                if (mounted) setState(() { _song = filtered[i]; _currentSongUrl = url; });
-                                Navigator.pop(context);
-                                await _audio.stop();
-                                try {
-                                  await _audio.setUrl(url);
-                                  await _audio.play();
-                                  if (_file != null && _vCtrl != null) await _vCtrl!.setVolume(0);
-                                } catch (_) {}
+                        child: FutureBuilder<List<Map<String, dynamic>>>(
+                          future: _getSongsFromFirebase(_search),
+                          builder: (context, snap) {
+                            if (snap.connectionState == ConnectionState.waiting) {
+                              return const Center(child: CircularProgressIndicator(color: Colors.pink));
+                            }
+                            var songs = snap.data ?? [];
+                            if (songs.isEmpty) {
+                              return const Center(child: Text("Koi gaana nahi mila - Firebase me songs daalo", style: TextStyle(color: Colors.white54)));
+                            }
+                            return ListView.builder(
+                              controller: scroll,
+                              itemCount: songs.length,
+                              itemBuilder: (BuildContext c4, int i) {
+                                var s = songs[i];
+                                String name = (s['name'] ?? "Unknown").toString();
+                                String url = (s['previewUrl'] ?? "").toString();
+                                bool selected = _song == name;
+                                return ListTile(
+                                  leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: Colors.pink),
+                                  title: Text(name, style: TextStyle(color: selected ? Colors.pink : Colors.white, fontSize: 14)),
+                                  subtitle: Text((s['artist'] ?? "").toString(), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.play_circle, color: Colors.white70),
+                                    onPressed: () async {
+                                      if (url.isEmpty) return;
+                                      await _audio.stop();
+                                      try { await _audio.setUrl(url); await _audio.play(); } catch (_) {}
+                                    },
+                                  ),
+                                  onTap: () async {
+                                    if (mounted) setState(() { _song = name; _currentSongUrl = url; });
+                                    Navigator.pop(context);
+                                    await _audio.stop();
+                                    try {
+                                      await _audio.setUrl(url);
+                                      await _audio.play();
+                                      if (_file != null && _vCtrl != null) await _vCtrl!.setVolume(0);
+                                    } catch (_) {}
+                                  },
+                                );
                               },
                             );
                           },
