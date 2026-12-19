@@ -38,6 +38,7 @@ dependencies:
   flutter_cache_manager: ^3.3.2
   google_mlkit_face_detection: ^0.10.0
   camera: ^0.11.0
+  ffmpeg_kit_flutter_new: ^3.1.0
 
 dev_dependencies:
   flutter_test:
