@@ -101,7 +101,7 @@ class _ReelItemState extends State<ReelItem> {
   bool _liked = false;
   int _likeCount = 0;
   bool _pausedByPopup = false;
-  String _currentSongUrl = ""; // Naya - wahi gaana dobara set nahi hoga
+  String _currentSongUrl = "";
 
   @override void initState() {
     super.initState();
@@ -129,15 +129,13 @@ class _ReelItemState extends State<ReelItem> {
     }
   }
 
-  // Instagram jaisa - Video pehle chale, gaana background me
   Future<void> _playReel(String songUrl) async {
     if (_videoController == null || !mounted) return;
     if (pauseReelsNotifier.value || !widget.isActive || _pausedByPopup) return;
     if (!_videoController!.value.isPlaying) _videoController!.play();
-
     if (songUrl.isNotEmpty) {
       _videoController!.setVolume(0);
-      _playSong(songUrl); // await nahi - video rukega nahi
+      _playSong(songUrl);
     } else {
       _videoController!.setVolume(1.0);
       _currentSongUrl = "";
@@ -147,7 +145,6 @@ class _ReelItemState extends State<ReelItem> {
 
   Future<void> _playSong(String songUrl) async {
     try {
-      // Wahi gaana hai to dobara set mat karo, bas play karo
       if (_currentSongUrl == songUrl) {
         if (!_songPlayer.playing) await _songPlayer.play();
         return;
@@ -223,11 +220,22 @@ class _ReelItemState extends State<ReelItem> {
     }
   }
 
+  // FIX - Ab gaana bhi Chat me jayega
   Future<void> _sendReelToChat(String chatId, String otherName) async {
     if (!_requireLogin()) return;
     String? myUid = FirebaseAuth.instance.currentUser?.uid;
     String videoUrl = (widget.data['mediaUrl'] ?? widget.data['videoUrl'] ?? '').toString();
-    await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({'sender': myUid, 'type': 'reel', 'videoUrl': videoUrl, 'postId': widget.docId, 'caption': widget.data['caption'] ?? widget.data['title'] ?? '', 'thumbnail': widget.data['thumbnail'] ?? '', 'time': FieldValue.serverTimestamp()});
+    await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
+      'sender': myUid,
+      'type': 'reel',
+      'videoUrl': videoUrl,
+      'postId': widget.docId,
+      'caption': widget.data['caption'] ?? widget.data['title'] ?? '',
+      'thumbnail': widget.data['thumbnail'] ?? '',
+      'songName': widget.data['songName'] ?? 'No Song',
+      'songUrl': widget.data['songUrl'] ?? '',
+      'time': FieldValue.serverTimestamp()
+    });
     await FirebaseFirestore.instance.collection('chats').doc(chatId).set({'lastMsg': "🎬 Reel bheji", 'lastTime': FieldValue.serverTimestamp()}, SetOptions(merge: true));
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("$otherName ko reel bhej di ✅"), backgroundColor: Colors.green));
   }
