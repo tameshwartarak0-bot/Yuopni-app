@@ -21,19 +21,17 @@ class ARFilterPage extends StatefulWidget {
 class _ARFilterPageState extends State<ARFilterPage> {
   CameraController? _cam;
   List<CameraDescription>? _cams;
-  int _camIndex = 1; // 1 = Front Camera - Snapchat me Front hi khulta hai
+  int _camIndex = 1;
   bool _camInit = false;
   String _camError = "";
 
-  // AI Mode
-  bool _aiMode = true; // Shuru me AI ON rahega - Snapchat jaisa
+  bool _aiMode = true;
   final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: true, enableLandmarks: true, enableClassification: true, enableTracking: true));
   bool _isDetecting = false;
-  Rect? _faceRect; // Chehra kaha hai
+  Rect? _faceRect;
   Size? _imageSize;
 
-  // AI Filter - kaunsa laga hai
-  String _aiFilter = "Dog"; // Dog, Crown, Glasses, Beauty, Crown + Glasses
+  String _aiFilter = "Dog";
   List<StickerItem> _stickers = [];
   List<String> _stickerUrls = [];
   bool _loadingStickers = false;
@@ -46,7 +44,7 @@ class _ARFilterPageState extends State<ARFilterPage> {
     "Warm": Colors.orange,
     "Cool": Colors.blue,
     "Pink": Colors.pink,
-    "Beauty": Colors.white, // Beauty - Chehra gora dikhega
+    "Beauty": Colors.white,
   };
 
   @override void initState() {
@@ -62,7 +60,6 @@ class _ARFilterPageState extends State<ARFilterPage> {
         if (mounted) setState(() => _camError = "Camera nahi mila");
         return;
       }
-      // Front Camera dhoondho - Snapchat jaisa
       int frontIdx = _cams!.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
       if (frontIdx != -1) _camIndex = frontIdx;
 
@@ -75,7 +72,6 @@ class _ARFilterPageState extends State<ARFilterPage> {
     }
   }
 
-  // AI - Har Frame me Chehra dhoondhega
   Future<void> _startFaceDetection() async {
     if (_cam == null || !_camInit) return;
     try {
@@ -103,9 +99,10 @@ class _ARFilterPageState extends State<ARFilterPage> {
     } catch (_) {}
   }
 
+  // ✅ FIX - yahi wali line sahi ki hai - ui.WriteBuffer laga diya
   InputImage? _convertImage(CameraImage image) {
     try {
-      final WriteBuffer allBytes = WriteBuffer();
+      final ui.WriteBuffer allBytes = ui.WriteBuffer();
       for (final Plane plane in image.planes) allBytes.putUint8List(plane.bytes);
       final bytes = allBytes.done().buffer.asUint8List();
       final Size size = Size(image.width.toDouble(), image.height.toDouble());
@@ -171,10 +168,8 @@ class _ARFilterPageState extends State<ARFilterPage> {
     });
   }
 
-  // AI Filter Widget - Chehre ke upar chipkega, Chehra hilega to ye bhi hilega
   Widget _buildAiFilter() {
     if (!_aiMode || _faceRect == null || _imageSize == null) return const SizedBox.shrink();
-    // Screen ke hisaab se Chehre ki jagah nikalo
     return LayoutBuilder(builder: (_, box) {
       double scaleX = box.maxWidth / _imageSize!.width;
       double scaleY = box.maxHeight / _imageSize!.height;
@@ -182,16 +177,12 @@ class _ARFilterPageState extends State<ARFilterPage> {
       double top = _faceRect!.top * scaleY;
       double w = _faceRect!.width * scaleX;
       double h = _faceRect!.height * scaleY;
-      // Front Camera me ulta dikhta hai, isliye mirror karo
       if (_camIndex == 1) left = box.maxWidth - left - w;
 
       if (_aiFilter == "Dog") {
         return Positioned(
           left: left - w * 0.1, top: top - h * 0.45, width: w * 1.2, height: h * 1.1,
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text("🐶", style: TextStyle(fontSize: 50)), // Left Kaan - Emoji se hi Dog jaisa lagega
-            const Text("🐶", style: TextStyle(fontSize: 50)),
-          ]),
+          child: const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.start, children: [Text("🐶", style: TextStyle(fontSize: 50)), Text("🐶", style: TextStyle(fontSize: 50))]),
         );
       }
       if (_aiFilter == "Crown") {
@@ -228,7 +219,6 @@ class _ARFilterPageState extends State<ARFilterPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white), title: const Text("AI Camera 🤖", style: TextStyle(color: Colors.white)), actions: [
-        // AI ON / OFF
         TextButton.icon(onPressed: _toggleAi, icon: Icon(_aiMode ? Icons.smart_toy : Icons.smart_toy_outlined, color: _aiMode ? Colors.green : Colors.white54, size: 18), label: Text(_aiMode ? "AI ON" : "AI OFF", style: TextStyle(color: _aiMode ? Colors.green : Colors.white54, fontSize: 12, fontWeight: FontWeight.bold))),
         IconButton(icon: const Icon(Icons.switch_camera), onPressed: _switchCam),
       ]),
@@ -236,9 +226,7 @@ class _ARFilterPageState extends State<ARFilterPage> {
         Expanded(child: Stack(children: [
           _camError.isNotEmpty ? Center(child: Text(_camError, style: const TextStyle(color: Colors.white54))) : _camInit && _cam != null ? CameraPreview(_cam!) : const Center(child: CircularProgressIndicator(color: Colors.pink)),
           if (_selectedColorFilter != "Normal") Positioned.fill(child: Container(color: (_colorFilters[_selectedColorFilter] ?? Colors.transparent).withOpacity(0.15))),
-          // AI Filter - Chehre ke saath hilega
           _buildAiFilter(),
-          // Normal Sticker - Ungli se ghumao
           for (int i = 0; i < _stickers.length; i++)
             Positioned(left: _stickers[i].x, top: _stickers[i].y, child: GestureDetector(onPanUpdate: (d) => setState(() { _stickers[i].x += d.delta.dx; _stickers[i].y += d.delta.dy; }), onDoubleTap: () => setState(() => _stickers.removeAt(i)), child: Image.network(_stickers[i].url, width: _stickers[i].size, height: _stickers[i].size))),
           if (_aiMode && _faceRect == null)
@@ -246,7 +234,6 @@ class _ARFilterPageState extends State<ARFilterPage> {
           if (_aiMode && _faceRect != null)
             Positioned(top: 12, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.green.withOpacity(0.8), borderRadius: BorderRadius.circular(20)), child: const Text("AI Face Mil Gaya ✅ - Hil ke dekho", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))))),
         ])),
-        // AI Filter List - Snapchat jaisa neeche gol-gol
         Container(height: 70, color: Colors.black, padding: const EdgeInsets.symmetric(vertical: 8), child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
           for (var f in ["None", "Dog", "Crown", "Glasses", "Cat", "Beauty"])
             GestureDetector(
@@ -254,7 +241,6 @@ class _ARFilterPageState extends State<ARFilterPage> {
               child: Container(margin: const EdgeInsets.only(right: 10), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8), decoration: BoxDecoration(color: _aiFilter == f ? Colors.pink : Colors.white10, borderRadius: BorderRadius.circular(20)), child: Center(child: Text(f == "Dog" ? "🐶 Dog" : f == "Crown" ? "👑 Crown" : f == "Glasses" ? "😎 Glasses" : f == "Cat" ? "🐱 Cat" : f == "Beauty" ? "✨ Beauty" : "🚫 None", style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)))),
             ),
         ])),
-        // Color Filter
         SizedBox(height: 40, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: _colorFilters.keys.map((f) => Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(f, style: const TextStyle(fontSize: 11)), selected: _selectedColorFilter == f, selectedColor: Colors.pink, onSelected: (_) => setState(() => _selectedColorFilter = f)))).toList())),
         Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), color: Colors.black, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
           Column(children: [IconButton(onPressed: _openStickerSheet, icon: const Icon(Icons.emoji_emotions, color: Colors.yellow, size: 30)), const Text("Sticker", style: TextStyle(color: Colors.white, fontSize: 11))]),
