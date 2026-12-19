@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "945881470154-r7io1t5sf6h1hgogq9rnd8t0eoi8lf71.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.yuopni.app",
+            "certificate_hash": "3a69c9f81a4c5f23f1f229e868f6ab6fb77d141f"
+          }
+        },
+        {
           "client_id": "945881470154-j3t2jmekf04jdn7vtk03a0q5am0tnikm.apps.googleusercontent.com",
           "client_type": 3
         }
