@@ -6,6 +6,9 @@ import 'package:visibility_detector/visibility_detector.dart';
 import '../global.dart';
 import 'reel_page.dart';
 
+// Ek hi Video chalega - jo Screen me hai, uski ID yaha hogi
+ValueNotifier<String?> currentPlayingId = ValueNotifier<String?>(null);
+
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
@@ -49,6 +52,7 @@ class HomePage extends StatelessWidget {
                 var docs = snapshot.data!.docs;
                 return ListView.builder(
                   addAutomaticKeepAlives: false,
+                  cacheExtent: 500,
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     var data = docs[i].data() as Map<String, dynamic>;
@@ -74,7 +78,6 @@ class HomePage extends StatelessWidget {
                           AutoPlayVideoCard(videoUrl: mediaUrl, thumbUrl: thumbUrl, docs: docs, index: i, docId: docs[i].id)
                         else
                           CachedNetworkImage(imageUrl: mediaUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 800),
-                        // Gaana ka naam - Instagram jaisa, Home pe sirf dikhega, bajega nahi
                         if (songName.isNotEmpty && songName != "No Song")
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -113,11 +116,23 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   bool _initialized = false;
   bool _isError = false;
   bool _isInitializing = false;
+  bool _isVisible = false;
 
   @override
   void initState() {
     super.initState();
     pauseReelsNotifier.addListener(_handleGlobalPause);
+    currentPlayingId.addListener(_handleCurrentChange);
+  }
+
+  // Dusra Video Screen me aaya to ye band ho jayega - yahi main fix hai
+  void _handleCurrentChange() {
+    if (!mounted || _controller == null || !_initialized) return;
+    if (currentPlayingId.value != widget.docId) {
+      if (_controller!.value.isPlaying) _controller!.pause();
+    } else {
+      if (!_controller!.value.isPlaying && _isVisible && !pauseReelsNotifier.value) _controller!.play();
+    }
   }
 
   Future<void> _initVideo() async {
@@ -131,17 +146,14 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       final controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
       await controller.initialize();
       await controller.setLooping(true);
-      await controller.setVolume(0); // Home pe hamesha mute - Instagram jaisa
-      if (!mounted) {
-        controller.dispose();
-        return;
-      }
+      await controller.setVolume(0);
+      if (!mounted) { controller.dispose(); return; }
       _controller = controller;
-      setState(() {
-        _initialized = true;
-        _isInitializing = false;
-      });
-      _controller?.play();
+      setState(() { _initialized = true; _isInitializing = false; });
+      // Sirf tabhi Play karo jab ye abhi bhi Screen me hai aur ye hi Current hai
+      if (_isVisible && currentPlayingId.value == widget.docId && !pauseReelsNotifier.value) {
+        _controller?.play();
+      }
     } catch (e) {
       _isInitializing = false;
       if (mounted) setState(() => _isError = true);
@@ -151,11 +163,31 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   void _handleGlobalPause() {
     if (!_initialized || _controller == null) return;
     if (pauseReelsNotifier.value) _controller!.pause();
+    else if (_isVisible && currentPlayingId.value == widget.docId) _controller!.play();
+  }
+
+  void _onVisibilityChanged(VisibilityInfo info) {
+    bool nowVisible = info.visibleFraction > 0.6; // 60% dikha to hi chalega
+    if (nowVisible == _isVisible && nowVisible) return;
+    _isVisible = nowVisible;
+    if (nowVisible) {
+      currentPlayingId.value = widget.docId; // Main ab Screen me hu, baaki sab band
+      if (!_initialized && !_isError) {
+        _initVideo();
+      } else if (_initialized && !pauseReelsNotifier.value) {
+        _controller?.play();
+      }
+    } else {
+      if (currentPlayingId.value == widget.docId) currentPlayingId.value = null;
+      _controller?.pause();
+    }
   }
 
   @override
   void dispose() {
+    if (currentPlayingId.value == widget.docId) currentPlayingId.value = null;
     pauseReelsNotifier.removeListener(_handleGlobalPause);
+    currentPlayingId.removeListener(_handleCurrentChange);
     _controller?.dispose();
     super.dispose();
   }
@@ -164,33 +196,32 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   Widget build(BuildContext context) {
     return VisibilityDetector(
       key: Key(widget.docId),
-      onVisibilityChanged: (info) {
-        if (info.visibleFraction > 0.7) {
-          if (!_initialized && !_isError) {
-            _initVideo();
-          } else {
-            _controller?.play();
-          }
-        } else {
-          _controller?.pause();
-        }
-      },
+      onVisibilityChanged: _onVisibilityChanged,
       child: InkWell(
         onTap: () {
           _controller?.pause();
           pauseReelsNotifier.value = true;
+          currentPlayingId.value = null;
           Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(myReels: widget.docs, initialIndex: widget.index))).then((_) {
             pauseReelsNotifier.value = false;
+            // Wapas aaye to fir se check karo kaun Screen me hai
+            if (_isVisible) currentPlayingId.value = widget.docId;
           });
         },
-        child: _isError
-            ? Container(height: 420, color: Colors.black, child: const Icon(Icons.broken_image, color: Colors.white24))
-            : _initialized
-                ? AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!))
-                : Stack(alignment: Alignment.center, children: [
-                    CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900])),
-                    const Positioned(bottom: 10, right: 10, child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 30)),
-                  ]),
+        child: Container(
+          height: 420,
+          width: double.infinity,
+          color: Colors.black,
+          child: _isError
+              ? const Icon(Icons.broken_image, color: Colors.white24)
+              : _initialized
+                  ? AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!))
+                  : Stack(alignment: Alignment.center, children: [
+                      CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900])),
+                      const Positioned(bottom: 10, right: 10, child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 30)),
+                      if (_isInitializing) const CircularProgressIndicator(color: Colors.white),
+                    ]),
+        ),
       ),
     );
   }
