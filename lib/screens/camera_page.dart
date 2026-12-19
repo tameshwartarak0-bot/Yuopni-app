@@ -12,7 +12,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:http/http.dart' as http;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
-import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_min/ffmpeg_kit.dart';
 import 'upload_page.dart';
 import '../data/songs_data.dart';
 // ignore: unused_import
@@ -51,7 +51,7 @@ class _CameraPageState extends State<CameraPage> {
     {"name": "Natural", "filter": ColorFilter.matrix([1.05, 0, 0, 0, 3, 0, 1.05, 0, 0, 3, 0, 0, 1.05, 0, 3, 0, 0, 0, 1, 0])},
   ];
 
-  late final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: true, enableLandmarks: true, performanceMode: FaceDetectorMode.fast));
+  late final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: false, enableLandmarks: true, enableClassification: false, performanceMode: FaceDetectorMode.fast));
   List<Face> _faces = [];
   bool _isDetecting = false;
   String _selectedSticker = "None";
@@ -207,7 +207,7 @@ class _CameraPageState extends State<CameraPage> {
         _cameras = await availableCameras();
         if (_cameras.isEmpty) return;
         _selectedCam = 0;
-        _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.high, enableAudio: true);
+        _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true);
         await _cam!.initialize();
         if (mounted) setState(() => _init = true);
         _startFaceDetection();
@@ -223,7 +223,7 @@ class _CameraPageState extends State<CameraPage> {
     if (mounted) setState(() => _init = false);
     _selectedCam = _selectedCam == 0 ? 1 : 0;
     await _cam?.dispose();
-    _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.high, enableAudio: true);
+    _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true);
     await _cam!.initialize();
     if (mounted) setState(() => _init = true);
     _startFaceDetection();
