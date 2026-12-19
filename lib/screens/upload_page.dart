@@ -2,15 +2,11 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:dio/dio.dart' as dio;
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:video_compress/video_compress.dart';
 import 'package:http/http.dart' as http;
-import '../global.dart';
+import 'upload_service.dart';
 import 'ar_filter_page.dart';
 
 class UploadPage extends StatefulWidget {
@@ -29,9 +25,6 @@ class _UploadPageState extends State<UploadPage> {
   File? _file;
   bool _isVideo = false;
   bool _isLongVideo = false;
-  bool _isUploading = false;
-  bool _isCompressing = false;
-  double _progress = 0;
   VideoPlayerController? _previewCtrl;
   String _song = "No Song";
   String _songUrl = "";
@@ -41,14 +34,9 @@ class _UploadPageState extends State<UploadPage> {
   bool _showTrimmer = false;
   final AudioPlayer _audioPlayer = AudioPlayer();
 
-  static const String cloudName = "b7qkm3lk";
-  static const String uploadPreset = "yuopni_upload";
-  final FlutterLocalNotificationsPlugin _notif = FlutterLocalNotificationsPlugin();
-
   @override
   void initState() {
     super.initState();
-    _initNotif();
     _audioPlayer.setLoopMode(LoopMode.one);
     if (widget.prefile != null) {
       _file = widget.prefile;
@@ -59,42 +47,6 @@ class _UploadPageState extends State<UploadPage> {
       if (_isVideo && _file != null) _loadVideo(_file!);
       _descCtrl.text = _song != "No Song" ? "Song: $_song" : "";
     }
-  }
-
-  Future<void> _initNotif() async {
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    await _notif.initialize(const InitializationSettings(android: android));
-  }
-
-  Future<void> _updateNotif(double p, String msg) async {
-    if (p < 0) p = 0; if (p > 100) p = 100;
-    try { globalUploadProgress.value = p; isUploadingGlobal.value = p < 100; } catch (_) {}
-    try {
-      await _notif.show(0, 'Yuopni - ${p.toStringAsFixed(0)}% $msg', msg, NotificationDetails(android: AndroidNotificationDetails('yuopni_upload', 'Yuopni Uploads', importance: Importance.low, ongoing: p < 100, autoCancel: p >= 100, showProgress: true, maxProgress: 100, progress: p.toInt(), onlyAlertOnce: true)));
-    } catch (_) {}
-  }
-
-  Future<File> _compressVideo(File file) async {
-    setState(() => _isCompressing = true);
-    await _updateNotif(5, "Compressing video...");
-    try {
-      var quality = file.lengthSync() > 30 * 1024 * 1024 ? VideoQuality.LowQuality : VideoQuality.MediumQuality;
-      final info = await VideoCompress.compressVideo(file.path, quality: quality, deleteOrigin: false, includeAudio: true);
-      if (info != null && info.path != null) {
-        File compressed = File(info.path!);
-        double comp = compressed.lengthSync() / 1024 / 1024;
-        debugPrint("Compress: ${file.lengthSync() / 1024 / 1024}MB -> ${comp}MB");
-        if (comp > 15 && quality == VideoQuality.MediumQuality) {
-          VideoCompress.deleteAllCache();
-          final info2 = await VideoCompress.compressVideo(compressed.path, quality: VideoQuality.LowQuality, deleteOrigin: false);
-          if (info2 != null && info2.path != null) compressed = File(info2.path!);
-        }
-        setState(() => _isCompressing = false);
-        return compressed;
-      }
-    } catch (e) { debugPrint("Compress error $e"); }
-    setState(() => _isCompressing = false);
-    return file;
   }
 
   String _fmt(int sec) { final m = sec ~/ 60; final s = sec % 60; return "$m:${s.toString().padLeft(2, '0')}"; }
@@ -181,88 +133,37 @@ class _UploadPageState extends State<UploadPage> {
     });
   }
 
-  // FIX - 100% pe atakne wali galti yahi thi
-  Future<String> _uploadToCloudinary(File file, bool isVideo, Function(double) onProgress) async {
-    dio.Dio dioClient = dio.Dio();
-    dioClient.options.connectTimeout = const Duration(minutes: 5);
-    dioClient.options.receiveTimeout = const Duration(minutes: 5);
-    dioClient.options.sendTimeout = const Duration(minutes: 5);
-
-    dio.FormData formData = dio.FormData.fromMap({
-      'upload_preset': uploadPreset,
-      'file': await dio.MultipartFile.fromFile(file.path),
-      // eager wali 2 line HATA DI - yahi 100% pe atka rahi thi
-      // Cloudinary ko Video badalne ko mat bolo, seedha URL le lo
-    });
-
-    debugPrint("Cloudinary Upload Start: ${file.path} isVideo=$isVideo");
-    var res = await dioClient.post(
-      "https://api.cloudinary.com/v1_1/$cloudName/${isVideo ? "video" : "image"}/upload",
-      data: formData,
-      onSendProgress: (s, t) {
-        if (t != 0) {
-          double p = s / t * 100;
-          if (p > 100) p = 100;
-          onProgress(p);
-          _updateNotif(p, "Uploading...");
-        }
-      },
-    );
-    debugPrint("Cloudinary Response: ${res.statusCode} ${res.data}");
-    String url = (res.data?['secure_url'] ?? "").toString();
-    if (url.isEmpty) {
-      throw "Cloudinary se URL nahi mila. Preset 'yuopni_upload' ko Unsigned karo. Error: ${res.data}";
-    }
-    return url;
-  }
-
+  // BACKGROUND UPLOAD - Dabate hi Home pe bhej dega, % sirf Notification me dikhega
   Future<void> _upload() async {
-    if (_file == null || _titleCtrl.text.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Title aur file dono chahiye"))); return; }
-    if (_isUploading) return;
-    setState(() { _isUploading = true; _progress = 0; });
-    try { isUploadingGlobal.value = true; } catch (_) {}
-    await _updateNotif(0, "Starting...");
-    try {
-      File fileToUpload = _file!;
-      if (_isVideo) {
-        debugPrint("Compress start...");
-        fileToUpload = await _compressVideo(fileToUpload);
-        debugPrint("Compress done: ${fileToUpload.path}");
-      }
-
-      debugPrint("Cloudinary upload start...");
-      String url = await _uploadToCloudinary(fileToUpload, _isVideo, (p) { if (mounted) setState(() => _progress = p); });
-      debugPrint("Cloudinary upload done: $url");
-
-      await _updateNotif(95, "Saving...");
-      DocumentReference docRef = FirebaseFirestore.instance.collection('posts').doc();
-      String docId = docRef.id;
-      await docRef.set({
-        'uid': FirebaseAuth.instance.currentUser!.uid, 'title': _titleCtrl.text.trim(), 'title_search': _titleCtrl.text.trim().toLowerCase(), 'title_lower': _titleCtrl.text.trim().toLowerCase(),
-        'description': _descCtrl.text.trim(), 'songName': _song, 'songUrl': _songUrl,
-        'mediaUrl': url, 'videoUrl': url, 'imageUrl': url, 'thumbnail': url,
-        'isVideo': _isVideo, 'isLongVideo': _isLongVideo,
-        'duration': _endValue > 0 ? (_endValue - _startValue).toInt() : _previewCtrl?.value.duration.inSeconds ?? 0,
-        'username': FirebaseAuth.instance.currentUser!.displayName ?? "User", 'userPhoto': FirebaseAuth.instance.currentUser!.photoURL ?? "",
-        'createdAt': FieldValue.serverTimestamp(), 'timestamp': FieldValue.serverTimestamp(),
-        'likes': [], 'views': 0, 'views_count': 0, 'viewsCount': 0, 'likes_count': 0, 'comments_count': 0,
-        'docId': docId, 'shareLink': "https://yuopni.com/video?id=$docId", 'type': _isVideo ? (_isLongVideo ? 'video' : 'reel') : 'post',
-        'compressed': true, 'quality': '480p',
-      });
-      debugPrint("Firestore save done ✅");
-
-      await _notif.cancel(0);
-      try { isUploadingGlobal.value = false; globalUploadProgress.value = 0; } catch (_) {}
-      _audioPlayer.stop();
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Upload ho gaya! ✅"))); Navigator.pop(context); }
-    } catch (e) {
-      debugPrint("Upload Error: $e");
-      await _notif.cancel(0);
-      try { isUploadingGlobal.value = false; } catch (_) {}
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red, duration: const Duration(seconds: 5)));
-    } finally {
-      if (mounted) setState(() => _isUploading = false);
+    if (_file == null || _titleCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Title aur file dono chahiye")));
+      return;
     }
+
+    File file = _file!;
+    bool isV = _isVideo;
+    bool isLong = _isLongVideo;
+    String title = _titleCtrl.text.trim();
+    String desc = _descCtrl.text.trim();
+    String sName = _song;
+    String sUrl = _songUrl;
+    int dur = _endValue > 0 ? (_endValue - _startValue).toInt() : _previewCtrl?.value.duration.inSeconds ?? 0;
+
+    // Background me shuru karo - Page ka wait mat karo
+    UploadService.startUpload(
+      file: file,
+      isVideo: isV,
+      isLongVideo: isLong,
+      title: title,
+      desc: desc,
+      songName: sName,
+      songUrl: sUrl,
+      duration: dur,
+    );
+
+    _audioPlayer.stop();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Upload Background me chal raha hai ✅ - Notification me dekho")));
+    Navigator.pop(context); // Turant Home Page
   }
 
   @override void dispose() { _previewCtrl?.dispose(); _audioPlayer.dispose(); _titleCtrl.dispose(); _descCtrl.dispose(); VideoCompress.dispose(); super.dispose(); }
@@ -286,18 +187,16 @@ class _UploadPageState extends State<UploadPage> {
           RangeSlider(min: 0, max: _previewCtrl!.value.duration.inSeconds.toDouble(), values: RangeValues(_startValue, _endValue), activeColor: Colors.pink, onChanged: (v) { setState(() { _startValue = v.start; _endValue = v.end; }); }),
           const Text("Trim note: Full video upload hoga", style: TextStyle(color: Colors.white38, fontSize: 10)),
         ]),
-        if (_isCompressing) const Column(children: [LinearProgressIndicator(color: Colors.cyan), SizedBox(height: 8), Text("Compressing - data bacha raha hu...", style: TextStyle(color: Colors.cyan))]),
         Row(children: [
-          Expanded(child: OutlinedButton(onPressed: _isUploading ? null : _pickImage, child: const Text("Photo"))),
+          Expanded(child: OutlinedButton(onPressed: _pickImage, child: const Text("Photo"))),
           const SizedBox(width: 6),
-          Expanded(child: OutlinedButton(onPressed: _isUploading ? null : _pickVideo, child: const Text("Reel"))),
+          Expanded(child: OutlinedButton(onPressed: _pickVideo, child: const Text("Reel"))),
           const SizedBox(width: 6),
-          Expanded(child: OutlinedButton(onPressed: _isUploading ? null : _pickLongVideo, style: OutlinedButton.styleFrom(foregroundColor: Colors.red), child: const Text("Video"))),
+          Expanded(child: OutlinedButton(onPressed: _pickLongVideo, style: OutlinedButton.styleFrom(foregroundColor: Colors.red), child: const Text("Video"))),
         ]),
         const SizedBox(height: 20),
-        if (_isUploading) Column(children: [LinearProgressIndicator(value: _progress / 100, minHeight: 8, color: _isLongVideo ? Colors.red : Colors.green, backgroundColor: Colors.white24), const SizedBox(height: 10), Text("${_progress.toStringAsFixed(0)}% Upload ho raha hai...", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
-        const SizedBox(height: 10),
-        SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _isUploading ? null : _upload, style: ElevatedButton.styleFrom(backgroundColor: _isLongVideo ? Colors.red : Colors.white, foregroundColor: _isLongVideo ? Colors.white : Colors.black, padding: const EdgeInsets.symmetric(vertical: 14)), child: Text(_isUploading ? "${_progress.toStringAsFixed(0)}%..." : "Upload Karo"))),
+        // % wala bar HATA DIYA - ab sirf Notification me dikhega
+        SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _upload, style: ElevatedButton.styleFrom(backgroundColor: _isLongVideo ? Colors.red : Colors.white, foregroundColor: _isLongVideo ? Colors.white : Colors.black, padding: const EdgeInsets.symmetric(vertical: 14)), child: const Text("Upload Karo"))),
       ])),
     );
   }
