@@ -116,7 +116,8 @@ class _CameraPageState extends State<CameraPage> {
 
   List<Widget> _buildStickers(Size screen) {
     if (_selectedSticker == "None" || _faces.isEmpty) return [];
-    return _faces.map((face) {
+    List<Widget> out = [];
+    for (var face in _faces) {
       final rect = face.boundingBox;
       double scaleX = screen.width / 720;
       double scaleY = screen.height / 1280;
@@ -128,7 +129,7 @@ class _CameraPageState extends State<CameraPage> {
       double eLeft = left + w * 0.15;
       if (_selectedSticker == "Glasses") { eTop = top + h * 0.15; eLeft = left; }
       if (_selectedSticker == "Heart") { eTop = top - h * 0.25; eLeft = left + w * 0.7; }
-      return Positioned(
+      out.add(Positioned(
         left: eLeft,
         top: eTop,
         width: w * 0.8,
@@ -138,8 +139,9 @@ class _CameraPageState extends State<CameraPage> {
           decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.yellow, width: 2)),
           child: Text(_stickerText(_selectedSticker), style: const TextStyle(color: Colors.yellow, fontSize: 18, fontWeight: FontWeight.bold)),
         ),
-      );
-    }).toList();
+      ));
+    }
+    return out;
   }
 
   void _showStickerSheet() {
@@ -475,6 +477,74 @@ class _CameraPageState extends State<CameraPage> {
     }
   }
 
+  Widget _galleryBtn() {
+    return GestureDetector(
+      onTap: _pickGallery,
+      child: const Column(
+        children: [
+          Icon(Icons.photo_library, color: Colors.white, size: 32),
+          SizedBox(height: 4),
+          Text("Gallery", style: TextStyle(color: Colors.white, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  Widget _recordBtn() {
+    return GestureDetector(
+      onTap: _mode == "Story" ? _takePhoto : _toggleRec,
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 4)),
+        child: Container(
+          padding: const EdgeInsets.all(30),
+          decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+          child: Icon(_mode == "Story" ? Icons.camera_alt : Icons.videocam, size: 32, color: Colors.black),
+        ),
+      ),
+    );
+  }
+
+  Widget _rightBtns() {
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: _showBeautyFilters,
+          child: Column(
+            children: [
+              Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white24, shape: BoxShape.circle, border: Border.all(color: Colors.pink, width: 1)), child: const Icon(Icons.face_retouching_natural, color: Colors.white, size: 28)),
+              const SizedBox(height: 4),
+              Text(_filters[_selectedFilter]['name'] as String, style: const TextStyle(color: Colors.white, fontSize: 12)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        GestureDetector(
+          onTap: _showStickerSheet,
+          child: Column(
+            children: [
+              Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white24, shape: BoxShape.circle, border: Border.all(color: Colors.yellow, width: 1)), child: const Icon(Icons.emoji_emotions, color: Colors.white, size: 28)),
+              const SizedBox(height: 4),
+              Text(_selectedSticker, style: const TextStyle(color: Colors.white, fontSize: 12)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _modeBtn(String e) {
+    return GestureDetector(
+      onTap: () { if (mounted) setState(() => _mode = e); },
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        decoration: BoxDecoration(color: _mode == e ? Colors.white : Colors.white24, borderRadius: BorderRadius.circular(20)),
+        child: Text(e, style: TextStyle(color: _mode == e ? Colors.black : Colors.white, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
   @override void dispose() {
     _faceDetector.close();
     _cam?.dispose();
@@ -490,20 +560,34 @@ class _CameraPageState extends State<CameraPage> {
   @override Widget build(BuildContext context) {
     if (_file != null) {
       bool isVideoFile = !_file!.path.endsWith(".jpg") && !_file!.path.endsWith(".jpeg") && !_file!.path.endsWith(".png");
+      Widget previewWidget;
+      if (isVideoFile) {
+        if (_vCtrl?.value.isInitialized == true) {
+          previewWidget = VideoPlayer(_vCtrl!);
+        } else {
+          previewWidget = const Center(child: CircularProgressIndicator());
+        }
+      } else {
+        previewWidget = Image.file(File(_file!.path), fit: BoxFit.contain);
+      }
       return Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text("${_vCtrl != null ? _fmt(_vCtrl!.value.position.inSeconds) : _fmt(_sec)} - $_song", style: const TextStyle(fontSize: 14))),
-        body: Column(children: [
-          Expanded(child: isVideoFile ? (_vCtrl?.value.isInitialized == true ? VideoPlayer(_vCtrl!) : const Center(child: CircularProgressIndicator())) : Image.file(File(_file!.path), fit: BoxFit.contain)),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(children: [
-              Expanded(child: OutlinedButton(onPressed: () { try { _vCtrl?.dispose(); } catch (_) {} _audio.stop(); if (mounted) setState(() => _file = null); }, child: const Text("Retake", style: TextStyle(color: Colors.white)))),
-              const SizedBox(width: 12),
-              Expanded(child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.green), onPressed: _goToUpload, child: const Text("Next"))),
-            ]),
-          ),
-        ]),
+        body: Column(
+          children: [
+            Expanded(child: previewWidget),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(child: OutlinedButton(onPressed: () { try { _vCtrl?.dispose(); } catch (_) {} _audio.stop(); if (mounted) setState(() => _file = null); }, child: const Text("Retake", style: TextStyle(color: Colors.white)))),
+                  const SizedBox(width: 12),
+                  Expanded(child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.green), onPressed: _goToUpload, child: const Text("Next"))),
+                ],
+              ),
+            ),
+          ],
+        ),
       );
     }
     return Scaffold(
@@ -519,19 +603,24 @@ class _CameraPageState extends State<CameraPage> {
           IconButton(icon: const Icon(Icons.music_note, color: Colors.white), onPressed: _pickSong),
         ],
       ),
-      body: Stack(children: [
-        Positioned.fill(child: _init && _cam != null ? ColorFiltered(colorFilter: _autoBeautyFilter, child: CameraPreview(_cam!)) : const Center(child: CircularProgressIndicator(color: Colors.white))),
-        ..._buildStickers(MediaQuery.of(context).size),
-        if (_faces.isNotEmpty) Positioned(top: 70, left: 16, right: 16, child: Row(children: [const Icon(Icons.auto_fix_high, color: Colors.white, size: 18), Expanded(child: Slider(value: _beautyLevel, min: 0, max: 1, activeColor: Colors.pink, onChanged: (v) => setState(() => _beautyLevel = v))), Text("${(_beautyLevel * 100).toInt()}%", style: const TextStyle(color: Colors.white, fontSize: 12))])),
-        Positioned(top: 20, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: ["Reel", "Video", "Story"].map((e) => GestureDetector(onTap: () { if (mounted) setState(() => _mode = e); }, child: Container(margin: const EdgeInsets.symmetric(horizontal: 5), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), decoration: BoxDecoration(color: _mode == e ? Colors.white : Colors.white24, borderRadius: BorderRadius.circular(20)), child: Text(e, style: TextStyle(color: _mode == e ? Colors.black : Colors.white, fontWeight: FontWeight.bold))))).toList())),
-        Positioned(
-          bottom: 30,
-          left: 0,
-          right: 0,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              GestureDetector(onTap: _pickGallery, child: const Column(children: [Icon(Icons.photo_library, color: Colors.white, size: 32), SizedBox(height: 4), Text("Gallery", style: TextStyle(color: Colors.white, fontSize: 12))])),
-              GestureDetector(
-                onTap: _mode == "Story" ? _takePhoto : _toggleRec,
-                child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _isRec ? Colors.red : Colors.white, width: 4)), child: Container(padding: const EdgeInsets.all(30), decoration: BoxDecoration(color: _isRec ? Colors.red : Colors.white, shape: BoxShape.circle),
+      body: Stack(
+        children: [
+          Positioned.fill(child: _init && _cam != null ? ColorFiltered(colorFilter: _autoBeautyFilter, child: CameraPreview(_cam!)) : const Center(child: CircularProgressIndicator(color: Colors.white))),
+          ..._buildStickers(MediaQuery.of(context).size),
+          if (_faces.isNotEmpty) Positioned(top: 70, left: 16, right: 16, child: Row(children: [const Icon(Icons.auto_fix_high, color: Colors.white, size: 18), Expanded(child: Slider(value: _beautyLevel, min: 0, max: 1, activeColor: Colors.pink, onChanged: (v) => setState(() => _beautyLevel = v))), Text("${(_beautyLevel * 100).toInt()}%", style: const TextStyle(color: Colors.white, fontSize: 12))])),
+          Positioned(top: 20, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [_modeBtn("Reel"), _modeBtn("Video"), _modeBtn("Story")])),
+          Positioned(
+            bottom: 30,
+            left: 0,
+            right: 0,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [_galleryBtn(), _recordBtn(), _rightBtns()],
+            ),
+          ),
+          if (_isRec) Positioned(top: 80, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(20)), child: Text(_fmt(_sec), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))))),
+        ],
+      ),
+    );
+  }
+}
