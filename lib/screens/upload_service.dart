@@ -4,7 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:dio/dio.dart' as dio;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:video_compress/video_compress.dart';
-import 'global.dart';
+import '../global.dart';
 
 class UploadService {
   static const String cloudName = "b7qkm3lk";
