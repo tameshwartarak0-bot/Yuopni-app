@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:image_picker/image_picker.dart'
 import 'package:video_player/video_player.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:just_audio/just_audio.dart';
@@ -16,6 +16,7 @@ import 'upload_page.dart';
 import '../data/songs_data.dart';
 // ignore: unused_import
 import 'main_screen.dart';
+import 'package:flutter/foundation.dart';
 
 class CameraPage extends StatefulWidget {
   const CameraPage({super.key});
