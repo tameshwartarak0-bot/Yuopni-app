@@ -7,7 +7,9 @@ import 'phone_login_page.dart';
 import 'main_screen.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  // Switch Account se aaye ho to true bhejna hai
+  final bool isAddAccount;
+  const LoginPage({super.key, this.isAddAccount = false});
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -20,12 +22,13 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
-    _checkIfAlreadyLoggedIn();
+    // Add Account se aaye ho to auto-login mat karo
+    if (!widget.isAddAccount) {
+      _checkIfAlreadyLoggedIn();
+    }
   }
 
-  // FIX: Recent se clear karne ke baad yahi auto-login karayega
   Future<void> _checkIfAlreadyLoggedIn() async {
-    // Agar Firebase me already user hai toh seedha MainScreen
     if (_auth.currentUser!= null) {
       if (mounted) {
         Navigator.pushAndRemoveUntil(
@@ -36,7 +39,6 @@ class _LoginPageState extends State<LoginPage> {
       }
       return;
     }
-    // Google ka session silently restore karo
     try {
       final GoogleSignInAccount? silentUser = await _googleSignIn.signInSilently();
       if (silentUser!= null) {
@@ -60,6 +62,11 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _loginWithGmail() async {
     setState(() => _loading = true);
     try {
+      // Add Account hai to pehle purane Google se SignOut karo, taaki naya Gmail chun sake
+      if (widget.isAddAccount) {
+        try { await _googleSignIn.signOut(); } catch (_) {}
+        try { await _auth.signOut(); } catch (_) {}
+      }
       final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
       if (googleUser == null) {
         if (mounted) setState(() => _loading = false);
@@ -224,7 +231,9 @@ class _LoginPageState extends State<LoginPage> {
               const Icon(Icons.play_circle_fill, size: 100, color: Colors.pink),
               const SizedBox(height: 20),
               const Text("Yuopni", style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: Colors.white)),
-              const SizedBox(height: 50),
+              const SizedBox(height: 10),
+              if (widget.isAddAccount) const Text("Dusre account se Sign In karo", style: TextStyle(color: Colors.white70, fontSize: 14)),
+              const SizedBox(height: 40),
               _loading
                  ? const CircularProgressIndicator(color: Colors.pink)
                   : Column(children: [
@@ -232,7 +241,7 @@ class _LoginPageState extends State<LoginPage> {
                         width: double.infinity,
                         child: ElevatedButton.icon(
                           icon: Image.network("https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg", height: 20),
-                          label: const Text("Continue with Gmail", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          label: Text(widget.isAddAccount ? "Add Gmail Account" : "Continue with Gmail", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: Colors.black,
