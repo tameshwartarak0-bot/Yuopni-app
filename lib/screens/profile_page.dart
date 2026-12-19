@@ -213,7 +213,6 @@ class _ProfilePageState extends State<ProfilePage> {
     await prefs.setString('yuopni_saved_accounts', jsonEncode(savedAccounts)); if (mounted) setState(() {});
   }
 
-  // === SAHI WALA SWITCH ACCOUNT - Add / Create / Sign In / Logout ===
   Future<void> _goToLogin({bool isAddAccount = false}) async {
     try { await GoogleSignIn().signOut(); } catch (_) {}
     try { await FirebaseAuth.instance.signOut(); } catch (_) {}
@@ -229,7 +228,6 @@ class _ProfilePageState extends State<ProfilePage> {
       const SizedBox(height: 15),
       const Text("Switch Account", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
       const SizedBox(height: 10),
-      // Current Account
       ListTile(
         leading: myPhotoUrl.isNotEmpty ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(myPhotoUrl)) : CircleAvatar(radius: 22, child: Text(myDisplayName.isNotEmpty ? myDisplayName[0].toUpperCase() : "U")),
         title: Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
@@ -237,7 +235,6 @@ class _ProfilePageState extends State<ProfilePage> {
         trailing: const Icon(Icons.check_circle, color: Colors.green),
       ),
       const Divider(),
-      // Saved Accounts - Tap karne pe us account se login hoga
       ...savedAccounts.where((a) => a['uid'] != FirebaseAuth.instance.currentUser?.uid).map((acc) => ListTile(
         leading: acc['photo'] != "" ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(acc['photo'])) : CircleAvatar(radius: 22, child: Text((acc['name'] ?? "U")[0].toUpperCase())),
         title: Text(acc['name'] ?? "", style: const TextStyle(color: Colors.black)),
@@ -246,19 +243,16 @@ class _ProfilePageState extends State<ProfilePage> {
         onTap: () async {
           Navigator.pop(ctx);
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("${acc['email']} se login karo")));
-          // Saved account ka password Firebase me save nahi hota, isliye dobara Gmail chunna padega
           _goToLogin(isAddAccount: true);
         },
       )),
       const SizedBox(height: 6),
-      // Add Account / Sign In
       ListTile(
         leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.add, color: Colors.black)),
         title: const Text("Add Account / Sign In", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
         subtitle: const Text("Dusre Gmail / Mobile se login karo", style: TextStyle(color: Colors.grey, fontSize: 12)),
         onTap: () { Navigator.pop(ctx); _goToLogin(isAddAccount: true); },
       ),
-      // Create New Account / Sign Up
       ListTile(
         leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.person_add, color: Colors.black)),
         title: const Text("Create New Account / Sign Up", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
@@ -281,9 +275,30 @@ class _ProfilePageState extends State<ProfilePage> {
     return docs;
   }
 
+  bool _isVideoDoc(Map<String, dynamic> d) {
+    return d['isVideo'] == true || (d['mediaUrl'] ?? '').toString().contains('.mp4') || (d['type'] ?? '') == 'reel' || (d['type'] ?? '') == 'video';
+  }
+
+  // Profile Grid me Reel kholo - sahi index ke saath, gaana ke saath
+  void _openReel(List<QueryDocumentSnapshot> allDocs, int tappedIndex) {
+    // Sirf Video wale nikaalo, Photo ko hata do - warna galat Reel khulega
+    var videos = allDocs.where((doc) {
+      var d = doc.data() as Map<String, dynamic>;
+      return _isVideoDoc(d);
+    }).toList();
+    // Tapped wali ka sahi index dhoondo
+    String tappedId = allDocs[tappedIndex].id;
+    int correctIndex = videos.indexWhere((doc) => doc.id == tappedId);
+    if (correctIndex < 0) correctIndex = 0;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(initialIndex: correctIndex, myReels: videos)));
+  }
+
   Widget _buildReelItem(Map<String, dynamic> data) {
     String thumb = (data['thumbnail'] ?? '').toString();
     String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString();
+    String songName = (data['songName'] ?? '').toString();
+    String songUrl = (data['songUrl'] ?? '').toString();
+    bool hasSong = songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
     int views = (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) as int;
     if (views == 0) {
       var v = data['views'];
@@ -317,6 +332,13 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
         const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
+        // Gaana hai to upar music icon - Instagram jaisa
+        if (hasSong)
+          Positioned(
+            top: 5,
+            right: 5,
+            child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14)),
+          ),
         Positioned(
           bottom: 5,
           left: 5,
@@ -348,7 +370,7 @@ class _ProfilePageState extends State<ProfilePage> {
           children: [
             const SizedBox(height: 50),
             Stack(children: [
-              GestureDetector(onTap: _showDPOptions, child: Stack(alignment: Alignment.center, children: [CircleAvatar(radius: 50, backgroundColor: Colors.deepOrange, backgroundImage: myPhotoUrl.isNotEmpty && myPhotoUrl.startsWith('http') ? NetworkImage(myPhotoUrl) : null, child: myPhotoUrl.isEmpty ? Text((myDisplayName.isNotEmpty ? myDisplayName[0] : "T").toUpperCase(), style: const TextStyle(fontSize: 35, color: Colors.white)) : null), if (_uploading) const CircleAvatar(radius: 50, backgroundColor: Colors.black54, child: CircularProgressIndicator(color: Colors.white)) ])),
+              GestureDetector(onTap: _showDPOptions, child: Stack(alignment: Alignment.center, children: [CircleAvatar(radius: 50, backgroundColor: Colors.deepOrange, backgroundImage: myPhotoUrl.isNotEmpty && myPhotoUrl.startsWith('http') ? NetworkImage(myPhotoUrl) : null, child: myPhotoUrl.isEmpty ? Text((myDisplayName.isNotEmpty ? myDisplayName[0] : "T").toUpperCase(), style: const TextStyle(fontSize: 35, color: Colors.white)) : null), if (_uploading) const CircleAvatar(radius: 50, backgroundColor: Colors.black54, child: CircularProgressIndicator(color: Colors.white))])),
               Positioned(bottom: 0, right: 0, child: GestureDetector(onTap: _showDPOptions, child: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle), child: const Icon(Icons.camera_alt, size: 16, color: Colors.white)))),
               Positioned(bottom: 30, left: 75, child: GestureDetector(onTap: _switchAccountDialog, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: Colors.black12)), child: const Icon(Icons.switch_account, size: 16, color: Colors.black)))),
             ]),
@@ -373,7 +395,17 @@ class _ProfilePageState extends State<ProfilePage> {
                     var docs = _sortDocs(snap.data!.docs);
                     return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: docs.length, itemBuilder: (_, i) {
                       var d = docs[i].data() as Map<String, dynamic>;
-                      return GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(initialIndex: i, myReels: docs))), child: _buildReelItem(d));
+                      return GestureDetector(
+                        onTap: () {
+                          // Photo hai to Reel mat kholo, Video hai to sahi Reel kholo
+                          if (!_isVideoDoc(d)) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Ye Photo hai")));
+                            return;
+                          }
+                          _openReel(docs, i);
+                        },
+                        child: _buildReelItem(d),
+                      );
                     });
                   },
                 ),
@@ -382,11 +414,11 @@ class _ProfilePageState extends State<ProfilePage> {
                   builder: (c, snap) {
                     if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.black));
                     var all = _sortDocs(snap.data!.docs);
-                    var reels = all.where((doc) { var d = doc.data() as Map<String, dynamic>; return d['isVideo'] == true || (d['mediaUrl'] ?? '').toString().contains('.mp4') || (d['type'] ?? '') == 'reel'; }).toList();
+                    var reels = all.where((doc) { var d = doc.data() as Map<String, dynamic>; return _isVideoDoc(d); }).toList();
                     if (reels.isEmpty) return const Center(child: Text("Abhi koi Reel nahi", style: TextStyle(color: Colors.black)));
                     return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: reels.length, itemBuilder: (_, i) {
                       var d = reels[i].data() as Map<String, dynamic>;
-                      return GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(initialIndex: i, myReels: reels))), child: _buildReelItem(d));
+                      return GestureDetector(onTap: () => _openReel(reels, i), child: _buildReelItem(d));
                     });
                   },
                 ),
