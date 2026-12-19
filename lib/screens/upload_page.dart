@@ -71,12 +71,10 @@ class _UploadPageState extends State<UploadPage> {
     await _notif.show(0, 'Yuopni - ${p.toStringAsFixed(0)}% $msg', msg, NotificationDetails(android: AndroidNotificationDetails('yuopni_upload','Yuopni Uploads', importance: Importance.low, ongoing: p < 100, autoCancel: p >= 100, showProgress: true, maxProgress: 100, progress: p.toInt(), onlyAlertOnce: true)));
   }
 
-  // DATA BACHANE WALA COMPRESS - FINAL
   Future<File> _compressVideo(File file) async {
     setState(()=> _isCompressing = true);
     await _updateNotif(5, "Compressing video...");
     try {
-      // 30MB se bada hai to LowQuality
       var quality = file.lengthSync() > 30 * 1024 * 1024 ? VideoQuality.LowQuality : VideoQuality.MediumQuality;
       final info = await VideoCompress.compressVideo(
         file.path,
@@ -89,7 +87,6 @@ class _UploadPageState extends State<UploadPage> {
         double orig = file.lengthSync()/1024/1024;
         double comp = compressed.lengthSync()/1024/1024;
         debugPrint("Original: ${orig.toStringAsFixed(1)}MB -> Compressed: ${comp.toStringAsFixed(1)}MB");
-        // Abhi bhi 15MB se zyada hai to ek baar aur Low pe
         if(comp > 15 && quality == VideoQuality.MediumQuality){
           VideoCompress.deleteAllCache();
           final info2 = await VideoCompress.compressVideo(
@@ -123,6 +120,8 @@ class _UploadPageState extends State<UploadPage> {
           _endValue = _previewCtrl!.value.duration.inSeconds > 30 ? 30 : _previewCtrl!.value.duration.inSeconds.toDouble();
           _startValue = 0;
         });
+      } else {
+        setState((){ _showTrimmer = false; });
       }
       _previewCtrl!.setLooping(true);
       _previewCtrl!.play();
@@ -134,10 +133,14 @@ class _UploadPageState extends State<UploadPage> {
     final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 50); 
     if(x!=null){ _previewCtrl?.dispose(); _previewCtrl=null; setState((){ _file=File(x.path); _isVideo=false; _isLongVideo=false; _showTrimmer=false; }); } 
   }
+
+  // Reel - Short video, 90 sec tak
   Future<void> _pickVideo() async { 
-    final x = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 15)); 
+    final x = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 90)); 
     if(x!=null){ File f=File(x.path); setState((){ _file=f; _isVideo=true; _isLongVideo=false; }); await _loadVideo(f); } 
   }
+
+  // Video - Short se Long sab isi me, koi limit nahi
   Future<void> _pickLongVideo() async { 
     final x = await ImagePicker().pickVideo(source: ImageSource.gallery); 
     if(x!=null){ File f=File(x.path); setState((){ _file=f; _isVideo=true; _isLongVideo=true; _showTrimmer=false; }); await _loadVideo(f); } 
@@ -209,7 +212,7 @@ class _UploadPageState extends State<UploadPage> {
         'username': FirebaseAuth.instance.currentUser!.displayName?? "User", 'userPhoto': FirebaseAuth.instance.currentUser!.photoURL?? "",
         'createdAt': FieldValue.serverTimestamp(), 'timestamp': FieldValue.serverTimestamp(),
         'likes': [], 'views': 0, 'views_count': 0, 'viewsCount': 0, 'likes_count': 0, 'comments_count': 0,
-        'docId': docId, 'shareLink': "https://yuopni.com/video?id=$docId", 'type': _isVideo ? 'reel' : 'post',
+        'docId': docId, 'shareLink': "https://yuopni.com/video?id=$docId", 'type': _isVideo ? (_isLongVideo ? 'video' : 'reel') : 'post',
         'compressed': true, 'quality': '480p',
       });
 
@@ -227,12 +230,14 @@ class _UploadPageState extends State<UploadPage> {
   Widget build(BuildContext context){
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(title: Text(_isLongVideo? "Long 90m" : "Upload"), backgroundColor: Colors.black, foregroundColor: Colors.white),
+      appBar: AppBar(title: Text(!_isVideo ? "Upload Photo" : _isLongVideo ? "Upload Video" : "Upload Reel"), backgroundColor: Colors.black, foregroundColor: Colors.white),
       body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(children:[
         TextField(controller: _titleCtrl, style: const TextStyle(color: Colors.white), decoration: InputDecoration(labelText: "Title *", labelStyle: const TextStyle(color: Colors.white54), border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
         const SizedBox(height:12),
-        SizedBox(width: double.infinity, child: OutlinedButton.icon(icon: const Icon(Icons.music_note, color: Colors.pink), label: Text(_song=="No Song"? "1000 Songs Me Se Add Karo" : "Song: $_song", style: const TextStyle(color: Colors.pink)), onPressed: _selectSong)),
-        const SizedBox(height:12),
+        // SONG BUTTON - Sirf Photo select karne pe dikhega, Video/Reel pe nahi
+        if(!_isVideo)
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(icon: const Icon(Icons.music_note, color: Colors.pink), label: Text(_song=="No Song"? "1000 Songs Me Se Add Karo" : "Song: $_song", style: const TextStyle(color: Colors.pink)), onPressed: _selectSong)),
+        if(!_isVideo) const SizedBox(height:12),
         SizedBox(width: double.infinity, child: OutlinedButton.icon(icon: const Icon(Icons.face_retouching_natural, color: Colors.cyan), label: const Text("AR Filter Camera 📸", style: TextStyle(color: Colors.cyan, fontWeight: FontWeight.bold)), style: OutlinedButton.styleFrom(side: BorderSide(color: Colors.cyan)), onPressed: (){ Navigator.push(context, MaterialPageRoute(builder: (_) => const ARFilterPage())); })),
         const SizedBox(height:12),
         Container(height: 220, width: double.infinity, decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(12)), child: _file==null? const Icon(Icons.videocam, size:60, color: Colors.green) : _isVideo? (_previewCtrl?.value.isInitialized==true? Stack(alignment: Alignment.center, children:[ClipRRect(borderRadius: BorderRadius.circular(12), child: AspectRatio(aspectRatio: _previewCtrl!.value.aspectRatio, child: VideoPlayer(_previewCtrl!))), GestureDetector(onTap: (){ setState((){ _previewCtrl!.value.isPlaying? _previewCtrl!.pause() : _previewCtrl!.play(); }); }, child: Icon(_previewCtrl!.value.isPlaying? Icons.pause_circle : Icons.play_circle, size:50, color: Colors.white70))]) : Center(child: Text(_file!.path.split('/').last, style: const TextStyle(color: Colors.white70)))) : ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(_file!, fit: BoxFit.cover, width: double.infinity))),
@@ -255,9 +260,9 @@ class _UploadPageState extends State<UploadPage> {
         Row(children:[
           Expanded(child: OutlinedButton(onPressed: _isUploading?null:_pickImage, child: const Text("Photo"))),
           const SizedBox(width:6),
-          Expanded(child: OutlinedButton(onPressed: _isUploading?null:_pickVideo, child: const Text("Reel 15m"))),
+          Expanded(child: OutlinedButton(onPressed: _isUploading?null:_pickVideo, child: const Text("Reel"))),
           const SizedBox(width:6),
-          Expanded(child: OutlinedButton(onPressed: _isUploading?null:_pickLongVideo, style: OutlinedButton.styleFrom(foregroundColor: Colors.red), child: const Text("Long 90m"))),
+          Expanded(child: OutlinedButton(onPressed: _isUploading?null:_pickLongVideo, style: OutlinedButton.styleFrom(foregroundColor: Colors.red), child: const Text("Video"))),
         ]),
         const SizedBox(height:20),
         if(_isUploading) Column(children:[LinearProgressIndicator(value: _progress/100, minHeight: 8, color: _isLongVideo?Colors.red:Colors.green, backgroundColor: Colors.white24), const SizedBox(height:10), Text("${_progress.toStringAsFixed(0)}% Upload ho raha hai...", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
