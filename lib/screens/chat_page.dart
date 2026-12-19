@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:dio/dio.dart' as dio;
+import 'user_profile_view_page.dart';
 
 class ChatPage extends StatefulWidget {
   final String otherUid;
@@ -26,14 +27,13 @@ class _ChatPageState extends State<ChatPage> {
   bool _sending = false;
   bool _ready = false;
 
-  // Cloudinary - Wahi jo Upload Page me hai
   static const String cloudName = "b7qkm3lk";
   static const String uploadPreset = "yuopni_upload";
 
   @override
   void initState() {
     super.initState();
-    myUid = FirebaseAuth.instance.currentUser!.uid;
+    myUid = FirebaseAuth.instance.currentUser?.uid ?? "";
     List<String> ids = [myUid, widget.otherUid];
     ids.sort();
     chatId = ids.join("_");
@@ -41,28 +41,39 @@ class _ChatPageState extends State<ChatPage> {
     _ensureChatExists();
   }
 
+  // FIX - username / photoUrl dono se naam-photo lega, isliye sahi dikhega
+  String _pickName(Map<String, dynamic>? d) {
+    if (d == null) return "";
+    return ((d['username'] ?? d['name'] ?? "").toString());
+  }
+
+  String _pickPhoto(Map<String, dynamic>? d) {
+    if (d == null) return "";
+    return ((d['photoUrl'] ?? d['photo'] ?? d['userPhoto'] ?? "").toString());
+  }
+
   Future<void> _ensureChatExists() async {
     try {
-      try {
-        var me = await FirebaseFirestore.instance.collection('users').doc(myUid).get();
-        if (me.exists) {
-          myName = (me.data()?['name'] ?? FirebaseAuth.instance.currentUser?.displayName) ?? "User";
-          myPhoto = (me.data()?['photo'] ?? FirebaseAuth.instance.currentUser?.photoURL) ?? "";
-        } else {
-          myName = FirebaseAuth.instance.currentUser?.displayName ?? FirebaseAuth.instance.currentUser?.email?.split('@')[0] ?? "User";
-          myPhoto = FirebaseAuth.instance.currentUser?.photoURL ?? "";
-          await FirebaseFirestore.instance.collection('users').doc(myUid).set({
-            'uid': myUid,
-            'name': myName,
-            'username': myName.toLowerCase().replaceAll(" ", "_"),
-            'username_search': myName.toLowerCase().replaceAll(" ", "_"),
-            'email': FirebaseAuth.instance.currentUser?.email ?? "",
-            'photo': myPhoto,
-            'createdAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        }
-      } catch (_) {
-        myName = FirebaseAuth.instance.currentUser?.email?.split('@')[0] ?? "User";
+      var me = await FirebaseFirestore.instance.collection('users').doc(myUid).get();
+      if (me.exists) {
+        var d = me.data();
+        String n = _pickName(d);
+        String p = _pickPhoto(d);
+        if (n.isNotEmpty) myName = n;
+        if (p.isNotEmpty) myPhoto = p;
+      } else {
+        myName = FirebaseAuth.instance.currentUser?.displayName ?? FirebaseAuth.instance.currentUser?.email?.split('@')[0] ?? "User";
+        myPhoto = FirebaseAuth.instance.currentUser?.photoURL ?? "";
+        await FirebaseFirestore.instance.collection('users').doc(myUid).set({
+          'uid': myUid,
+          'name': myName,
+          'username': myName.toLowerCase().replaceAll(" ", "_"),
+          'username_search': myName.toLowerCase().replaceAll(" ", "_"),
+          'email': FirebaseAuth.instance.currentUser?.email ?? "",
+          'photo': myPhoto,
+          'photoUrl': myPhoto,
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       }
 
       var chatRef = FirebaseFirestore.instance.collection('chats').doc(chatId);
@@ -77,6 +88,12 @@ class _ChatPageState extends State<ChatPage> {
           'lastMessage': "",
           'lastTime': FieldValue.serverTimestamp(),
         });
+      } else {
+        // Purani Chat hai to naam-photo update kar do - taaki naya DP dikhe
+        await chatRef.set({
+          'userNames': {myUid: myName, widget.otherUid: widget.otherUsername},
+          'userPhotos': {myUid: myPhoto, widget.otherUid: widget.otherPhoto},
+        }, SetOptions(merge: true));
       }
       if (mounted) setState(() {});
     } catch (e) {
@@ -86,28 +103,33 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _sendText() async {
-    if (_msgCtrl.text.trim().isEmpty) return;
+    if (_msgCtrl.text.trim().isEmpty || _sending) return;
     String text = _msgCtrl.text.trim();
     _msgCtrl.clear();
     String curUid = FirebaseAuth.instance.currentUser!.uid;
-    await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
-      'sender': curUid,
-      'type': 'text',
-      'text': text,
-      'time': FieldValue.serverTimestamp(),
-    });
-    await FirebaseFirestore.instance.collection('chats').doc(chatId).set({
-      'lastMsg': text,
-      'lastMessage': text,
-      'lastTime': FieldValue.serverTimestamp(),
-      'participants': [curUid, widget.otherUid],
-    }, SetOptions(merge: true));
-    _scrollToBottom();
+    try {
+      await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
+        'sender': curUid,
+        'type': 'text',
+        'text': text,
+        'time': FieldValue.serverTimestamp(),
+      });
+      await FirebaseFirestore.instance.collection('chats').doc(chatId).set({
+        'lastMsg': text,
+        'lastMessage': text,
+        'lastTime': FieldValue.serverTimestamp(),
+        'participants': [curUid, widget.otherUid],
+      }, SetOptions(merge: true));
+      _scrollToBottom();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red));
+    }
   }
 
-  // Cloudinary se Upload - Supabase hata diya
   Future<String> _uploadToCloudinary(File file, bool isVideo) async {
     dio.Dio dioClient = dio.Dio();
+    dioClient.options.connectTimeout = const Duration(minutes: 5);
+    dioClient.options.receiveTimeout = const Duration(minutes: 5);
     dio.FormData formData = dio.FormData.fromMap({
       'upload_preset': uploadPreset,
       'file': await dio.MultipartFile.fromFile(file.path),
@@ -116,7 +138,9 @@ class _ChatPageState extends State<ChatPage> {
       "https://api.cloudinary.com/v1_1/$cloudName/${isVideo ? "video" : "image"}/upload",
       data: formData,
     );
-    return res.data['secure_url'];
+    String url = (res.data?['secure_url'] ?? "").toString();
+    if (url.isEmpty) throw "Cloudinary se URL nahi mila";
+    return url;
   }
 
   Future<void> _sendMedia(ImageSource source, bool isVideo) async {
@@ -127,10 +151,17 @@ class _ChatPageState extends State<ChatPage> {
     try {
       String curUid = FirebaseAuth.instance.currentUser!.uid;
       String url = await _uploadToCloudinary(File(file.path), isVideo);
+      // Video ka Thumbnail - Cloudinary se hi bana lo, kaala dabba nahi dikhega
+      String thumb = url;
+      if (isVideo && url.contains('cloudinary')) {
+        thumb = url.replaceAll(".mp4", ".jpg").replaceFirst("/video/upload/", "/video/upload/so_0,w_400,h_700,c_fill/");
+      }
       await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
         'sender': curUid,
         'type': isVideo ? 'video' : 'image',
         'mediaUrl': url,
+        'videoUrl': url,
+        'thumbnail': thumb,
         'time': FieldValue.serverTimestamp(),
       });
       await FirebaseFirestore.instance.collection('chats').doc(chatId).set({
@@ -142,13 +173,25 @@ class _ChatPageState extends State<ChatPage> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Upload fail: $e"), backgroundColor: Colors.red));
     }
-    setState(() => _sending = false);
+    if (mounted) setState(() => _sending = false);
   }
 
   void _scrollToBottom() {
     Future.delayed(const Duration(milliseconds: 300), () {
       if (_scrollCtrl.hasClients) _scrollCtrl.animateTo(_scrollCtrl.position.maxScrollExtent + 200, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
     });
+  }
+
+  String _fmtTime(dynamic t) {
+    if (t == null) return "";
+    if (t is Timestamp) {
+      DateTime d = t.toDate();
+      int h = d.hour;
+      String ap = h >= 12 ? "PM" : "AM";
+      int hh = h % 12; if (hh == 0) hh = 12;
+      return "$hh:${d.minute.toString().padLeft(2, '0')} $ap";
+    }
+    return "";
   }
 
   void _showAttachSheet() {
@@ -160,39 +203,73 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _openMediaViewer(String url, bool isVideo) {
+    if (url.isEmpty) return;
     Navigator.push(context, MaterialPageRoute(builder: (_) => MediaViewerPage(url: url, isVideo: isVideo)));
   }
 
-  Widget _buildMessage(Map<String, dynamic> d) {
-    String type = d['type'] ?? 'text';
-    if (type == 'text') {
-      return Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Text(d['text'] ?? "", style: const TextStyle(color: Colors.white, fontSize: 15)));
-    }
-    if (type == 'image') {
-      return GestureDetector(onTap: () => _openMediaViewer(d['mediaUrl'], false), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: CachedNetworkImage(imageUrl: d['mediaUrl'], width: 200, fit: BoxFit.cover)));
-    }
-    if (type == 'reel') {
-      return ChatReelCard(
-        videoUrl: (d['videoUrl'] ?? d['mediaUrl'] ?? '').toString(),
-        songUrl: (d['songUrl'] ?? '').toString(),
-        songName: (d['songName'] ?? 'No Song').toString(),
-        caption: (d['caption'] ?? '').toString(),
-        thumbnail: (d['thumbnail'] ?? '').toString(),
-      );
-    }
-    return GestureDetector(onTap: () => _openMediaViewer(d['mediaUrl'], true), child: Stack(alignment: Alignment.center, children: [Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40)), const Icon(Icons.play_circle_fill, color: Colors.white, size: 55)]));
+  // DP bada dikhao
+  void _showFullDP() {
+    if (widget.otherPhoto.isEmpty) return;
+    showDialog(context: context, barrierColor: Colors.black87, builder: (_) => Dialog(backgroundColor: Colors.transparent, child: Column(mainAxisSize: MainAxisSize.min, children: [ClipRRect(borderRadius: BorderRadius.circular(12), child: CachedNetworkImage(imageUrl: widget.otherPhoto)), const SizedBox(height: 10), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))])));
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildMessage(Map<String, dynamic> d) {
+    String type = (d['type'] ?? 'text').toString();
+    String timeStr = _fmtTime(d['time']);
+    Widget content;
+    if (type == 'text') {
+      content = Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Text(d['text'] ?? "", style: const TextStyle(color: Colors.white, fontSize: 15)));
+    } else if (type == 'image') {
+      content = GestureDetector(onTap: () => _openMediaViewer((d['mediaUrl'] ?? "").toString(), false), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: CachedNetworkImage(imageUrl: (d['mediaUrl'] ?? "").toString(), width: 200, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(width: 200, height: 150, color: Colors.black, child: const Icon(Icons.broken_image, color: Colors.white54)))));
+    } else if (type == 'reel') {
+      content = ChatReelCard(videoUrl: (d['videoUrl'] ?? d['mediaUrl'] ?? '').toString(), songUrl: (d['songUrl'] ?? '').toString(), songName: (d['songName'] ?? 'No Song').toString(), caption: (d['caption'] ?? '').toString(), thumbnail: (d['thumbnail'] ?? '').toString());
+    } else {
+      // Video - Thumbnail ke saath, kaala dabba nahi
+      String thumb = (d['thumbnail'] ?? d['mediaUrl'] ?? "").toString();
+      String url = (d['mediaUrl'] ?? d['videoUrl'] ?? "").toString();
+      content = GestureDetector(
+        onTap: () => _openMediaViewer(url, true),
+        child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Stack(alignment: Alignment.center, children: [
+          thumb.isNotEmpty ? CachedNetworkImage(imageUrl: thumb, width: 200, height: 280, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40))) : Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40)),
+          const Icon(Icons.play_circle_fill, color: Colors.white, size: 55),
+        ])),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      content,
+      if (timeStr.isNotEmpty) Padding(padding: const EdgeInsets.only(right: 8, bottom: 4, top: 2), child: Text(timeStr, style: const TextStyle(color: Colors.white38, fontSize: 10))),
+    ]);
+  }
+
+  @override Widget build(BuildContext context) {
     if (!_ready) return const Scaffold(backgroundColor: Colors.black, body: Center(child: CircularProgressIndicator(color: Colors.pink)));
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, title: Row(children: [CircleAvatar(backgroundImage: widget.otherPhoto.isNotEmpty ? NetworkImage(widget.otherPhoto) : null, radius: 18, child: widget.otherPhoto.isEmpty ? Text(widget.otherUsername[0].toUpperCase()) : null), const SizedBox(width: 10), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold))]), iconTheme: const IconThemeData(color: Colors.white)),
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: GestureDetector(
+          // Naam / DP pe touch karo to uska Profile khulega - Instagram jaisa
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileViewPage(userId: widget.otherUid))),
+          child: Row(children: [
+            GestureDetector(
+              onTap: _showFullDP,
+              child: CircleAvatar(backgroundImage: widget.otherPhoto.isNotEmpty && widget.otherPhoto.startsWith('http') ? NetworkImage(widget.otherPhoto) : null, radius: 18, backgroundColor: Colors.grey[800], child: widget.otherPhoto.isEmpty ? Text(widget.otherUsername.isNotEmpty ? widget.otherUsername[0].toUpperCase() : "U") : null),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold), maxLines: 1),
+              const Text("Profile dekhne ke liye touch karo", style: TextStyle(color: Colors.white38, fontSize: 11)),
+            ])),
+          ]),
+        ),
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
       body: Column(children: [
         Expanded(child: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').orderBy('time', descending: false).snapshots(), builder: (c, snap) {
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.pink));
+          if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: Colors.pink));
+          if (snap.hasError) return Center(child: Text("Error: ${snap.error}", style: const TextStyle(color: Colors.white54)));
           var docs = snap.data!.docs;
+          if (docs.isEmpty) return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [CircleAvatar(radius: 40, backgroundImage: widget.otherPhoto.isNotEmpty ? NetworkImage(widget.otherPhoto) : null, backgroundColor: Colors.grey[800]), const SizedBox(height: 12), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 4), const Text("Abhi koi Message nahi - Hi bhejo 👋", style: TextStyle(color: Colors.white54))]));
           if (docs.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
           return ListView.builder(controller: _scrollCtrl, padding: const EdgeInsets.all(12), itemCount: docs.length, itemBuilder: (_, i) {
             var d = docs[i].data() as Map<String, dynamic>;
@@ -201,7 +278,7 @@ class _ChatPageState extends State<ChatPage> {
           });
         })),
         if (_sending) const Padding(padding: EdgeInsets.all(8), child: Row(children: [SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.pink, strokeWidth: 2)), SizedBox(width: 10), Text("Uploading...", style: TextStyle(color: Colors.white54))])),
-        Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6), color: const Color(0xFF121212), child: Row(children: [IconButton(icon: const Icon(Icons.add_a_photo, color: Colors.pink), onPressed: _showAttachSheet), Expanded(child: Container(padding: const EdgeInsets.symmetric(horizontal: 14), decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(25)), child: TextField(controller: _msgCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: "Message...", hintStyle: TextStyle(color: Colors.white38), border: InputBorder.none)))), const SizedBox(width: 6), CircleAvatar(backgroundColor: Colors.pink, child: IconButton(icon: const Icon(Icons.send, color: Colors.white, size: 18), onPressed: _sendText))]))
+        Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6), color: const Color(0xFF121212), child: Row(children: [IconButton(icon: const Icon(Icons.add_a_photo, color: Colors.pink), onPressed: _sending ? null : _showAttachSheet), Expanded(child: Container(padding: const EdgeInsets.symmetric(horizontal: 14), decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(25)), child: TextField(controller: _msgCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: "Message...", hintStyle: TextStyle(color: Colors.white38), border: InputBorder.none), onSubmitted: (_) => _sendText()))), const SizedBox(width: 6), CircleAvatar(backgroundColor: Colors.pink, child: IconButton(icon: const Icon(Icons.send, color: Colors.white, size: 18), onPressed: _sendText))]))
       ]),
     );
   }
