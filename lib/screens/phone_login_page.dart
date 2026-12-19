@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'main_screen.dart';
 
 class PhoneLoginPage extends StatefulWidget {
   const PhoneLoginPage({super.key});
-  @override
-  State<PhoneLoginPage> createState() => _PhoneLoginPageState();
+  @override State<PhoneLoginPage> createState() => _PhoneLoginPageState();
 }
 
 class _PhoneLoginPageState extends State<PhoneLoginPage> {
@@ -14,26 +13,58 @@ class _PhoneLoginPageState extends State<PhoneLoginPage> {
   final _otpCtrl = TextEditingController();
   bool _loading = false;
   bool _otpSent = false;
-  final supabase = Supabase.instance.client;
+  String _verificationId = "";
 
-  Future<void> _sendOtp() async {
-    String phone = _phoneCtrl.text.trim();
+  String _formatPhone(String phone) {
+    phone = phone.trim();
     if (!phone.startsWith('+')) {
       // India ke liye +91 lagana zaroori hai
       phone = '+91$phone';
     }
+    return phone;
+  }
+
+  Future<void> _sendOtp() async {
+    String phone = _formatPhone(_phoneCtrl.text);
     if (phone.length < 13) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Sahi number dalo")));
       return;
     }
     setState(() => _loading = true);
     try {
-      await supabase.auth.signInWithOtp(phone: phone);
-      setState(() {
-        _otpSent = true;
-        _loading = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("OTP bheja $phone pe")));
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: phone,
+        verificationCompleted: (PhoneAuthCredential credential) async {
+          // Kuch phone me OTP khud hi verify ho jata hai
+          try {
+            await FirebaseAuth.instance.signInWithCredential(credential);
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('seenDemo', true);
+            if (mounted) {
+              Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => MainScreen()), (r) => false);
+            }
+          } catch (_) {}
+        },
+        verificationFailed: (FirebaseAuthException e) {
+          if (mounted) {
+            setState(() => _loading = false);
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: ${e.message}"), backgroundColor: Colors.red));
+          }
+        },
+        codeSent: (String verificationId, int? resendToken) {
+          _verificationId = verificationId;
+          if (mounted) {
+            setState(() {
+              _otpSent = true;
+              _loading = false;
+            });
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("OTP bheja $phone pe")));
+          }
+        },
+        codeAutoRetrievalTimeout: (String verificationId) {
+          _verificationId = verificationId;
+        },
+      );
     } catch (e) {
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red));
@@ -41,8 +72,6 @@ class _PhoneLoginPageState extends State<PhoneLoginPage> {
   }
 
   Future<void> _verifyOtp() async {
-    String phone = _phoneCtrl.text.trim();
-    if (!phone.startsWith('+')) phone = '+91$phone';
     String otp = _otpCtrl.text.trim();
     if (otp.length != 6) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("6 digit OTP dalo")));
@@ -50,11 +79,11 @@ class _PhoneLoginPageState extends State<PhoneLoginPage> {
     }
     setState(() => _loading = true);
     try {
-      final res = await supabase.auth.verifyOTP(
-        phone: phone,
-        token: otp,
-        type: OtpType.sms,
+      PhoneAuthCredential credential = PhoneAuthProvider.credential(
+        verificationId: _verificationId,
+        smsCode: otp,
       );
+      var res = await FirebaseAuth.instance.signInWithCredential(credential);
       if (res.user != null) {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('seenDemo', true);
@@ -62,10 +91,19 @@ class _PhoneLoginPageState extends State<PhoneLoginPage> {
           Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => MainScreen()), (r) => false);
         }
       }
+    } on FirebaseAuthException catch (e) {
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("OTP galat: ${e.message}"), backgroundColor: Colors.red));
     } catch (e) {
       setState(() => _loading = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("OTP galat: $e"), backgroundColor: Colors.red));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red));
     }
+  }
+
+  @override void dispose() {
+    _phoneCtrl.dispose();
+    _otpCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -84,6 +122,7 @@ class _PhoneLoginPageState extends State<PhoneLoginPage> {
               controller: _phoneCtrl,
               keyboardType: TextInputType.phone,
               style: const TextStyle(color: Colors.white),
+              enabled: !_otpSent,
               decoration: InputDecoration(
                 hintText: "Mobile Number - 9876543210",
                 hintStyle: const TextStyle(color: Colors.white38),
