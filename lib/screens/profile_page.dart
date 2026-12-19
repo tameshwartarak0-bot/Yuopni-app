@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:convert';
 import 'reel_page.dart';
+import 'login_page.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -59,7 +60,6 @@ class _ProfilePageState extends State<ProfilePage> {
     await _loadSavedAccounts();
   }
 
-  // ============ FRIENDS LIST LOGIC ============
   Future<void> _showFriendsList() async {
     String? myUid = FirebaseAuth.instance.currentUser?.uid;
     if (myUid == null) return;
@@ -213,9 +213,62 @@ class _ProfilePageState extends State<ProfilePage> {
     await prefs.setString('yuopni_saved_accounts', jsonEncode(savedAccounts)); if (mounted) setState(() {});
   }
 
+  // === SAHI WALA SWITCH ACCOUNT - Add / Create / Sign In / Logout ===
+  Future<void> _goToLogin({bool isAddAccount = false}) async {
+    try { await GoogleSignIn().signOut(); } catch (_) {}
+    try { await FirebaseAuth.instance.signOut(); } catch (_) {}
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => LoginPage(isAddAccount: isAddAccount)), (r) => false);
+  }
+
   Future<void> _switchAccountDialog() async {
     await _loadSavedAccounts(); await _saveCurrentAccount();
-    showModalBottomSheet(context: context, backgroundColor: Colors.white, isScrollControlled: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), child: Column(mainAxisSize: MainAxisSize.min, children: [Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))), const SizedBox(height: 15), const Text("Switch Account", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)), const SizedBox(height: 10), ...savedAccounts.where((a) => a['uid'] != FirebaseAuth.instance.currentUser?.uid).map((acc) => ListTile(leading: acc['photo'] != "" ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(acc['photo'])) : CircleAvatar(radius: 22, child: Text(acc['name'][0].toUpperCase())), title: Text(acc['name'], style: const TextStyle(color: Colors.black)), trailing: IconButton(icon: const Icon(Icons.delete, size: 20), onPressed: () => _removeAccount(acc['uid'])), onTap: () async { Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Login with ${acc['email']}"))); })), const SizedBox(height: 10), SizedBox(width: double.infinity, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: const Text("Logout", style: TextStyle(color: Colors.white)), onPressed: () async { Navigator.pop(ctx); try { await GoogleSignIn().signOut(); } catch (_) {} await FirebaseAuth.instance.signOut(); })), SizedBox(height: MediaQuery.of(ctx).viewInsets.bottom + 10)])));
+    if (!mounted) return;
+    showModalBottomSheet(context: context, backgroundColor: Colors.white, isScrollControlled: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
+      const SizedBox(height: 15),
+      const Text("Switch Account", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
+      const SizedBox(height: 10),
+      // Current Account
+      ListTile(
+        leading: myPhotoUrl.isNotEmpty ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(myPhotoUrl)) : CircleAvatar(radius: 22, child: Text(myDisplayName.isNotEmpty ? myDisplayName[0].toUpperCase() : "U")),
+        title: Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+        subtitle: Text(FirebaseAuth.instance.currentUser?.email ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
+        trailing: const Icon(Icons.check_circle, color: Colors.green),
+      ),
+      const Divider(),
+      // Saved Accounts - Tap karne pe us account se login hoga
+      ...savedAccounts.where((a) => a['uid'] != FirebaseAuth.instance.currentUser?.uid).map((acc) => ListTile(
+        leading: acc['photo'] != "" ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(acc['photo'])) : CircleAvatar(radius: 22, child: Text((acc['name'] ?? "U")[0].toUpperCase())),
+        title: Text(acc['name'] ?? "", style: const TextStyle(color: Colors.black)),
+        subtitle: Text(acc['email'] ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
+        trailing: IconButton(icon: const Icon(Icons.delete, size: 20), onPressed: () async { await _removeAccount(acc['uid']); Navigator.pop(ctx); _switchAccountDialog(); }),
+        onTap: () async {
+          Navigator.pop(ctx);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("${acc['email']} se login karo")));
+          // Saved account ka password Firebase me save nahi hota, isliye dobara Gmail chunna padega
+          _goToLogin(isAddAccount: true);
+        },
+      )),
+      const SizedBox(height: 6),
+      // Add Account / Sign In
+      ListTile(
+        leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.add, color: Colors.black)),
+        title: const Text("Add Account / Sign In", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+        subtitle: const Text("Dusre Gmail / Mobile se login karo", style: TextStyle(color: Colors.grey, fontSize: 12)),
+        onTap: () { Navigator.pop(ctx); _goToLogin(isAddAccount: true); },
+      ),
+      // Create New Account / Sign Up
+      ListTile(
+        leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.person_add, color: Colors.black)),
+        title: const Text("Create New Account / Sign Up", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+        subtitle: const Text("Naye Gmail se naya ID banao", style: TextStyle(color: Colors.grey, fontSize: 12)),
+        onTap: () { Navigator.pop(ctx); _goToLogin(isAddAccount: true); },
+      ),
+      const SizedBox(height: 10),
+      SizedBox(width: double.infinity, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.red, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))), child: const Text("Logout", style: TextStyle(color: Colors.white)), onPressed: () async { Navigator.pop(ctx); _goToLogin(isAddAccount: false); })),
+      SizedBox(height: MediaQuery.of(ctx).viewInsets.bottom + 10)
+    ])));
   }
 
   List<QueryDocumentSnapshot> _sortDocs(List<QueryDocumentSnapshot> docs) {
@@ -228,23 +281,18 @@ class _ProfilePageState extends State<ProfilePage> {
     return docs;
   }
 
-  // ===== FIXED THUMBNAIL + VIEWS WIDGET =====
   Widget _buildReelItem(Map<String, dynamic> data) {
     String thumb = (data['thumbnail'] ?? '').toString();
     String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString();
     int views = (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) as int;
-    // Agar views int nahi hai toh try parse
     if (views == 0) {
       var v = data['views'];
       if (v is String) views = int.tryParse(v) ?? 0;
     }
-
     String displayUrl = thumb.isNotEmpty ? thumb : mediaUrl;
-
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Thumbnail ya Video ka placeholder
         displayUrl.isNotEmpty
             ? CachedNetworkImage(
                 imageUrl: displayUrl,
@@ -259,7 +307,6 @@ class _ProfilePageState extends State<ProfilePage> {
                 decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])),
                 child: const Center(child: Icon(Icons.videocam, color: Colors.white54, size: 30)),
               ),
-        // Gradient for views visibility
         Positioned(
           bottom: 0,
           left: 0,
@@ -269,9 +316,7 @@ class _ProfilePageState extends State<ProfilePage> {
             decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])),
           ),
         ),
-        // Play icon center
         const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
-        // Views count corner
         Positioned(
           bottom: 5,
           left: 5,
@@ -320,7 +365,6 @@ class _ProfilePageState extends State<ProfilePage> {
             const Divider(height: 1),
             Expanded(
               child: TabBarView(children: [
-                // POSTS TAB
                 StreamBuilder<QuerySnapshot>(
                   stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(),
                   builder: (c, snap) {
@@ -333,7 +377,6 @@ class _ProfilePageState extends State<ProfilePage> {
                     });
                   },
                 ),
-                // REELS TAB
                 StreamBuilder<QuerySnapshot>(
                   stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(),
                   builder: (c, snap) {
