@@ -8,7 +8,6 @@ import 'package:dio/dio.dart' as dio;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_compress/video_compress.dart';
 import 'package:http/http.dart' as http;
 import '../global.dart';
@@ -45,7 +44,6 @@ class _UploadPageState extends State<UploadPage> {
   static const String cloudName = "b7qkm3lk";
   static const String uploadPreset = "yuopni_upload";
   final FlutterLocalNotificationsPlugin _notif = FlutterLocalNotificationsPlugin();
-  static const String bucketName = "videos";
 
   @override
   void initState() {
@@ -133,7 +131,6 @@ class _UploadPageState extends State<UploadPage> {
     if (x != null) { File f = File(x.path); setState(() { _file = f; _isVideo = true; _isLongVideo = true; _showTrimmer = false; }); await _loadVideo(f); }
   }
 
-  // iTunes LIVE - Instagram jaisa, sabhi gaane
   Future<List<Map<String, dynamic>>> _getSongs(String search) async {
     String q = search.isEmpty ? "arijit singh hindi trending" : search;
     try {
@@ -181,6 +178,7 @@ class _UploadPageState extends State<UploadPage> {
     });
   }
 
+  // Sab kuch Cloudinary pe - Reel, Video, Photo sab
   Future<String> _uploadToCloudinary(File file, bool isVideo, Function(double) onProgress) async {
     dio.Dio dioClient = dio.Dio();
     dio.FormData formData = dio.FormData.fromMap({
@@ -193,18 +191,6 @@ class _UploadPageState extends State<UploadPage> {
     return res.data['secure_url'];
   }
 
-  Future<String> _uploadLongToSupabase(File file, Function(double) onProgress) async {
-    final uid = FirebaseAuth.instance.currentUser!.uid;
-    final name = "${uid}_${DateTime.now().millisecondsSinceEpoch}.mp4";
-    final supa = Supabase.instance.client;
-    onProgress(10); await _updateNotif(10, "Uploading long...");
-    await supa.storage.from(bucketName).upload(name, file, fileOptions: const FileOptions(cacheControl: '3600', upsert: false));
-    onProgress(90); await _updateNotif(90, "Finalizing...");
-    final url = supa.storage.from(bucketName).getPublicUrl(name);
-    onProgress(100); await _updateNotif(100, "Done");
-    return url;
-  }
-
   Future<void> _upload() async {
     if (_file == null || _titleCtrl.text.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Title aur file dono chahiye"))); return; }
     setState(() { _isUploading = true; _progress = 0; });
@@ -213,8 +199,8 @@ class _UploadPageState extends State<UploadPage> {
     try {
       File fileToUpload = _file!;
       if (_isVideo) fileToUpload = await _compressVideo(fileToUpload);
-      String url;
-      if (_isLongVideo) { url = await _uploadLongToSupabase(fileToUpload, (p) { if (mounted) setState(() => _progress = p); }); } else { url = await _uploadToCloudinary(fileToUpload, _isVideo, (p) { if (mounted) setState(() => _progress = p); }); }
+      // Long ho ya Short - sab Cloudinary pe
+      String url = await _uploadToCloudinary(fileToUpload, _isVideo, (p) { if (mounted) setState(() => _progress = p); });
 
       DocumentReference docRef = FirebaseFirestore.instance.collection('posts').doc();
       String docId = docRef.id;
@@ -249,7 +235,6 @@ class _UploadPageState extends State<UploadPage> {
       body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(children: [
         TextField(controller: _titleCtrl, style: const TextStyle(color: Colors.white), decoration: InputDecoration(labelText: "Title *", labelStyle: const TextStyle(color: Colors.white54), border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
         const SizedBox(height: 12),
-        // SONG BUTTON - Ab Photo + Reel + Video teeno pe dikhega
         SizedBox(width: double.infinity, child: OutlinedButton.icon(icon: const Icon(Icons.music_note, color: Colors.pink), label: Text(_song == "No Song" ? "iTunes se Gaana Add Karo 🎵" : "Song: $_song", style: const TextStyle(color: Colors.pink)), onPressed: _selectSong)),
         const SizedBox(height: 12),
         SizedBox(width: double.infinity, child: OutlinedButton.icon(icon: const Icon(Icons.face_retouching_natural, color: Colors.cyan), label: const Text("AR Filter Camera 📸", style: TextStyle(color: Colors.cyan, fontWeight: FontWeight.bold)), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.cyan)), onPressed: () { Navigator.push(context, MaterialPageRoute(builder: (_) => const ARFilterPage())); })),
