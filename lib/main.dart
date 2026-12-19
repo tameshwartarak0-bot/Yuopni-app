@@ -3,7 +3,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
-import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/demo_page.dart';
 import 'screens/main_screen.dart';
@@ -11,11 +10,12 @@ import 'screens/reel_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Sirf Firebase - Supabase pura hata diya
   await Firebase.initializeApp();
-  await Supabase.initialize(
-    url: 'https://aynsnbgulloedotmjlcq.supabase.co',
-    anonKey: 'sb_publishable_nFfjqpnLm5FUZD7GbVXlYw_X3vkM_sj',
-  );
+
+  // Cloudinary ko yaha add karne ki zaroorat nahi hai
+  // Wo upload_page.dart me cloudName + preset se hi chal jayega
+
   // Prefs ko pehle se load karke rakho - Instagram yahi karta hai
   final prefs = await SharedPreferences.getInstance();
   runApp(YuopniApp(prefs: prefs));
@@ -42,7 +42,7 @@ class _YuopniAppState extends State<YuopniApp> {
     _appLinks = AppLinks();
     try {
       final uri = await _appLinks.getInitialLink();
-      if (uri!= null) _handleLink(uri);
+      if (uri != null) _handleLink(uri);
     } catch (_) {}
     _appLinks.uriLinkStream.listen((uri) => _handleLink(uri));
   }
@@ -76,7 +76,6 @@ class _YuopniAppState extends State<YuopniApp> {
       home: StreamBuilder<fb_auth.User?>(
         stream: fb_auth.FirebaseAuth.instance.authStateChanges(),
         builder: (context, authSnap) {
-          // Sirf ek hi loading, double loading khatam
           if (authSnap.connectionState == ConnectionState.waiting) {
             return const Scaffold(
               backgroundColor: Colors.black,
@@ -84,12 +83,10 @@ class _YuopniAppState extends State<YuopniApp> {
             );
           }
 
-          // 1. Login hai toh seedha MainScreen - Recent clear se bhi farak nahi
           if (authSnap.hasData && authSnap.data != null) {
             return MainScreen();
           }
 
-          // 2. Login nahi hai toh prefs se direct decision - bina FutureBuilder ke
           if (seenDemo) {
             return MainScreen(); // Guest mode
           }
