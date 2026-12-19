@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:video_player/video_player.dart';
-import 'package:just_audio/just_audio.dart';
 import 'user_profile_view_page.dart';
 
 class SearchPage extends StatefulWidget {
@@ -13,188 +10,111 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final _searchCtrl = TextEditingController();
-  String query = "";
+  String _query = "";
+  List<Map<String, dynamic>> _allUsers = [];
+  bool _loadingUsers = false;
 
-  Widget _buildThumb(Map<String, dynamic> data) {
-    String thumb = (data['thumbnail'] ?? '').toString();
-    String media = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString();
-    bool isVideo = data['isVideo'] == true || media.contains('.mp4') || media.contains('video');
-    String display = thumb.isNotEmpty ? thumb : media;
-    if (display.isEmpty) display = media;
-    if (thumb.isEmpty && isVideo && media.contains('cloudinary')) {
-      display = media.replaceAll('.mp4', '.jpg').replaceFirst('/video/upload/', '/video/upload/so_0,w_400,h_700,c_fill/');
-    }
-    String songName = (data['songName'] ?? '').toString();
-    String songUrl = (data['songUrl'] ?? '').toString();
-    bool hasSong = songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
-    return Stack(fit: StackFit.expand, children: [
-      display.isNotEmpty ? CachedNetworkImage(imageUrl: display, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(color: Colors.black)) : Container(color: Colors.black),
-      if (isVideo) const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 36)),
-      if (isVideo) Positioned(bottom: 4, left: 4, child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 12), const SizedBox(width: 2), Text("${data['views'] ?? 0}", style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))])),
-      // Gaana hai to upar music icon - Instagram jaisa
-      if (hasSong) Positioned(top: 4, right: 4, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14))),
-    ]);
-  }
-
-  void _openVideo(Map<String, dynamic> data) {
-    String videoUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? "").toString();
-    if (videoUrl.isEmpty) return;
-    Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayPage(
-      videoUrl: videoUrl,
-      songUrl: (data['songUrl'] ?? '').toString(),
-      songName: (data['songName'] ?? '').toString(),
-      caption: (data['title'] ?? data['caption'] ?? data['description'] ?? '').toString(),
-      username: (data['username'] ?? 'User').toString(),
-    )));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context)),
-        title: TextField(
-          controller: _searchCtrl,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(hintText: "Search You", hintStyle: TextStyle(color: Colors.white54), border: InputBorder.none),
-          onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
-        ),
-      ),
-      body: query.isEmpty
-          ? const Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.search, size: 70, color: Colors.white24), SizedBox(height: 10), Text("Search You", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)), Text("Search ID, Post, Reel", style: TextStyle(color: Colors.white54))]))
-          : StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('posts').snapshots(),
-              builder: (c, postSnap) {
-                return StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseFirestore.instance.collection('users').snapshots(),
-                  builder: (c2, userSnap) {
-                    if (!postSnap.hasData || !userSnap.hasData) return const Center(child: CircularProgressIndicator());
-                    var users = userSnap.data!.docs.where((d) {
-                      var data = d.data() as Map<String, dynamic>;
-                      String name = (data['username'] ?? data['name'] ?? "").toString().toLowerCase();
-                      if (d.id == FirebaseAuth.instance.currentUser?.uid) return false;
-                      return name.contains(query);
-                    }).toList();
-                    var posts = postSnap.data!.docs.where((d) {
-                      var data = d.data() as Map<String, dynamic>;
-                      String title = (data['title'] ?? data['title_lower'] ?? data['description'] ?? "").toString().toLowerCase();
-                      String uname = (data['username'] ?? "").toString().toLowerCase();
-                      String song = (data['songName'] ?? "").toString().toLowerCase();
-                      // Gaane ke naam se bhi search hoga
-                      return title.contains(query) || uname.contains(query) || song.contains(query);
-                    }).toList();
-                    if (users.isEmpty && posts.isEmpty) return Center(child: Text("No result for '$query'", style: const TextStyle(color: Colors.white54)));
-                    return ListView(children: [
-                      if (users.isNotEmpty) ...[
-                        const Padding(padding: EdgeInsets.all(10), child: Text("Users", style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold))),
-                        ...users.map((u) {
-                          var data = u.data() as Map<String, dynamic>;
-                          String name = data['username'] ?? data['name'] ?? "User";
-                          String photo = data['photoUrl'] ?? data['photo'] ?? "";
-                          return ListTile(leading: CircleAvatar(backgroundImage: photo.isNotEmpty ? NetworkImage(photo) : null, backgroundColor: Colors.grey[800]), title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileViewPage(userId: u.id))));
-                        }),
-                        const Divider(color: Colors.white12),
-                      ],
-                      if (posts.isNotEmpty) ...[
-                        const Padding(padding: EdgeInsets.all(10), child: Text("Posts & Reels", style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold))),
-                        GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: posts.length, itemBuilder: (_, i) {
-                          var d = posts[i].data() as Map<String, dynamic>;
-                          String videoUrl = (d['mediaUrl'] ?? d['videoUrl'] ?? "").toString();
-                          bool isVideo = d['isVideo'] == true || videoUrl.contains('.mp4');
-                          return GestureDetector(onTap: () { if (isVideo && videoUrl.isNotEmpty) _openVideo(d); }, child: _buildThumb(d));
-                        }),
-                      ],
-                    ]);
-                  },
-                );
-              },
-            ),
-    );
-  }
-}
-
-// Search se khula Video + Gaana - Instagram jaisa
-class VideoPlayPage extends StatefulWidget {
-  final String videoUrl;
-  final String songUrl;
-  final String songName;
-  final String caption;
-  final String username;
-  const VideoPlayPage({super.key, required this.videoUrl, this.songUrl = "", this.songName = "", this.caption = "", this.username = ""});
-  @override State<VideoPlayPage> createState() => _VideoPlayPageState();
-}
-
-class _VideoPlayPageState extends State<VideoPlayPage> {
-  late VideoPlayerController _ctrl;
-  final AudioPlayer _songPlayer = AudioPlayer();
-  bool _init = false;
+  String get _myUid => FirebaseAuth.instance.currentUser?.uid ?? "";
 
   @override void initState() {
     super.initState();
-    _ctrl = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
-      ..initialize().then((_) {
-        if (!mounted) return;
-        setState(() => _init = true);
-        _ctrl.setLooping(true);
-        _playWithSong();
-      });
+    _loadAllUsers();
   }
 
-  Future<void> _playWithSong() async {
+  // Saare Users ek baar load karo - taaki Search turant chale, Firestore ka wait na karna pade
+  Future<void> _loadAllUsers() async {
+    setState(() => _loadingUsers = true);
     try {
-      if (widget.songUrl.isNotEmpty) {
-        await _ctrl.setVolume(0);
-        await _songPlayer.setUrl(widget.songUrl);
-        await _songPlayer.setLoopMode(LoopMode.one);
-        await _ctrl.play();
-        await _songPlayer.play();
-      } else {
-        await _ctrl.setVolume(1);
-        await _ctrl.play();
-      }
-    } catch (_) {
-      await _ctrl.play();
+      var snap = await FirebaseFirestore.instance.collection('users').limit(100).get();
+      _allUsers = snap.docs.map((d) {
+        var data = d.data();
+        data['uid'] = d.id; // ID bhi rakh lo
+        return data;
+      }).toList();
+    } catch (e) {
+      debugPrint("Search load error: $e");
+    } finally {
+      if (mounted) setState(() => _loadingUsers = false);
     }
   }
 
-  Future<void> _togglePlay() async {
-    if (_ctrl.value.isPlaying) {
-      await _ctrl.pause();
-      await _songPlayer.pause();
-    } else {
-      await _ctrl.play();
-      if (widget.songUrl.isNotEmpty) await _songPlayer.play();
-    }
-    if (mounted) setState(() {});
+  List<Map<String, dynamic>> get _filtered {
+    if (_query.isEmpty) return _allUsers; // Kuch na likho to sab dikhenge - khud ki bhi
+    String q = _query.toLowerCase().trim();
+    return _allUsers.where((u) {
+      String name = (u['username'] ?? u['name'] ?? "").toString().toLowerCase();
+      String email = (u['email'] ?? "").toString().toLowerCase();
+      String uid = (u['uid'] ?? "").toString().toLowerCase();
+      // Naam se, Email se, ID se - kisi se bhi search karo, mil jayega
+      return name.contains(q) || email.contains(q) || uid.contains(q);
+    }).toList();
   }
-
-  @override void dispose() { _ctrl.dispose(); _songPlayer.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context) {
+    var list = _filtered;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white), title: Text(widget.username, style: const TextStyle(color: Colors.white, fontSize: 16))),
+      appBar: AppBar(backgroundColor: Colors.black, title: const Text("Search", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
       body: Column(children: [
-        Expanded(
-          child: GestureDetector(
-            onTap: _togglePlay,
-            child: Center(child: _init ? AspectRatio(aspectRatio: _ctrl.value.aspectRatio, child: VideoPlayer(_ctrl)) : const CircularProgressIndicator(color: Colors.white)),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            controller: _searchCtrl,
+            style: const TextStyle(color: Colors.white),
+            onChanged: (v) => setState(() => _query = v),
+            decoration: InputDecoration(
+              hintText: "ID / Naam search karo...",
+              hintStyle: const TextStyle(color: Colors.white54),
+              prefixIcon: const Icon(Icons.search, color: Colors.white54),
+              suffixIcon: _query.isNotEmpty ? IconButton(icon: const Icon(Icons.clear, color: Colors.white54), onPressed: () { _searchCtrl.clear(); setState(() => _query = ""); }) : null,
+              filled: true,
+              fillColor: Colors.white10,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
+            ),
           ),
         ),
-        if (widget.caption.isNotEmpty)
-          Padding(padding: const EdgeInsets.all(12), child: Text(widget.caption, style: const TextStyle(color: Colors.white), maxLines: 2)),
-        if (widget.songName.isNotEmpty && widget.songName != "No Song")
-          Padding(
-            padding: const EdgeInsets.only(left: 12, right: 12, bottom: 20),
-            child: Row(children: [
-              const Icon(Icons.music_note, color: Colors.pink, size: 16),
-              const SizedBox(width: 6),
-              Expanded(child: Text(widget.songName, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold))),
-            ]),
-          ),
+        if (_loadingUsers) const LinearProgressIndicator(color: Colors.pink),
+        Expanded(
+          child: list.isEmpty
+              ? Center(child: Text(_query.isEmpty ? "Koi User nahi mila" : "No Result for '$_query'", style: const TextStyle(color: Colors.white54)))
+              : ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    var u = list[i];
+                    String uid = (u['uid'] ?? "").toString();
+                    String name = (u['username'] ?? u['name'] ?? "User").toString();
+                    String photo = (u['photoUrl'] ?? u['photo'] ?? "").toString();
+                    String bio = (u['bio'] ?? "").toString();
+                    bool isMe = uid == _myUid;
+                    return ListTile(
+                      leading: GestureDetector(
+                        // DP pe touch karo to DP bada dikhega
+                        onTap: () {
+                          if (photo.isNotEmpty) {
+                            showDialog(context: context, builder: (_) => Dialog(backgroundColor: Colors.black, child: Column(mainAxisSize: MainAxisSize.min, children: [Image.network(photo), Padding(padding: const EdgeInsets.all(12), child: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))])));
+                          }
+                        },
+                        child: CircleAvatar(
+                          radius: 24,
+                          backgroundColor: Colors.grey[800],
+                          backgroundImage: photo.isNotEmpty && photo.startsWith('http') ? NetworkImage(photo) : null,
+                          child: photo.isEmpty ? Text(name.isNotEmpty ? name[0].toUpperCase() : "U", style: const TextStyle(color: Colors.white)) : null,
+                        ),
+                      ),
+                      title: Row(children: [
+                        Expanded(child: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                        if (isMe) Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: Colors.pink, borderRadius: BorderRadius.circular(10)), child: const Text("You", style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))),
+                      ]),
+                      subtitle: Text(bio.isNotEmpty ? bio : uid.length > 10 ? "ID: ${uid.substring(0, 10)}..." : "ID: $uid", style: const TextStyle(color: Colors.white54, fontSize: 12), maxLines: 1),
+                      trailing: const Icon(Icons.arrow_forward_ios, color: Colors.white38, size: 14),
+                      onTap: () {
+                        // Touch karte hi pura Profile khulega - Instagram jaisa
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileViewPage(userId: uid)));
+                      },
+                    );
+                  },
+                ),
+        ),
       ]),
     );
   }
