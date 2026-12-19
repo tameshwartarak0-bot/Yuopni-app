@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:http/http.dart' as http;
@@ -99,12 +99,12 @@ class _ARFilterPageState extends State<ARFilterPage> {
     } catch (_) {}
   }
 
-  // ✅ FIX - yahi wali line sahi ki hai - ui.WriteBuffer laga diya
+  // ✅ FIX - WriteBuffer hata diya, BytesBuilder laga diya - ab Error nahi aayega
   InputImage? _convertImage(CameraImage image) {
     try {
-      final ui.WriteBuffer allBytes = ui.WriteBuffer();
-      for (final Plane plane in image.planes) allBytes.putUint8List(plane.bytes);
-      final bytes = allBytes.done().buffer.asUint8List();
+      final BytesBuilder builder = BytesBuilder();
+      for (final Plane plane in image.planes) builder.add(plane.bytes);
+      final Uint8List bytes = builder.toBytes();
       final Size size = Size(image.width.toDouble(), image.height.toDouble());
       final meta = InputImageMetadata(size: size, rotation: InputImageRotation.rotation0deg, format: InputImageFormat.yuv420, bytesPerRow: image.planes[0].bytesPerRow);
       return InputImage.fromBytes(bytes: bytes, metadata: meta);
