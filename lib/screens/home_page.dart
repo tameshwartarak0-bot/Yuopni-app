@@ -52,13 +52,14 @@ class HomePage extends StatelessWidget {
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     var data = docs[i].data() as Map<String, dynamic>;
-                    String mediaUrl = (data['mediaUrl']?? data['videoUrl']?? '').toString();
-                    String thumbUrl = (data['thumbnail']?? mediaUrl).toString();
+                    String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString();
+                    String thumbUrl = (data['thumbnail'] ?? mediaUrl).toString();
                     bool isVideo = data['isVideo'] == true || mediaUrl.toLowerCase().contains(".mp4");
-                    String title = (data['title']?? data['caption']?? '').toString();
+                    String title = (data['title'] ?? data['caption'] ?? '').toString();
                     String displayName = (data['username'] ?? 'User').toString();
-                    if(displayName.contains('@')) displayName = 'User';
+                    if (displayName.contains('@')) displayName = 'User';
                     String photoUrl = (data['userPhoto'] ?? '').toString();
+                    String songName = (data['songName'] ?? '').toString();
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -73,6 +74,19 @@ class HomePage extends StatelessWidget {
                           AutoPlayVideoCard(videoUrl: mediaUrl, thumbUrl: thumbUrl, docs: docs, index: i, docId: docs[i].id)
                         else
                           CachedNetworkImage(imageUrl: mediaUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 800),
+                        // Gaana ka naam - Instagram jaisa, Home pe sirf dikhega, bajega nahi
+                        if (songName.isNotEmpty && songName != "No Song")
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            child: Row(children: [
+                              const Icon(Icons.music_note, color: Colors.pink, size: 14),
+                              const SizedBox(width: 5),
+                              Expanded(child: Text(songName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12))),
+                              const Icon(Icons.volume_off, color: Colors.white54, size: 14),
+                              const SizedBox(width: 4),
+                              const Text("Tap karke gaana suno", style: TextStyle(color: Colors.white54, fontSize: 11)),
+                            ]),
+                          ),
                       ]),
                     );
                   },
@@ -117,7 +131,7 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       final controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
       await controller.initialize();
       await controller.setLooping(true);
-      await controller.setVolume(0);
+      await controller.setVolume(0); // Home pe hamesha mute - Instagram jaisa
       if (!mounted) {
         controller.dispose();
         return;
@@ -159,7 +173,6 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
           }
         } else {
           _controller?.pause();
-          // Yaha dispose HATA DIYA - sirf pause karenge, taaki wapas aane pe turant chale
         }
       },
       child: InkWell(
@@ -171,13 +184,13 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
           });
         },
         child: _isError
-          ? Container(height: 420, color: Colors.black, child: const Icon(Icons.broken_image, color: Colors.white24))
-          : _initialized
-           ? AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!))
-           : Stack(alignment: Alignment.center, children: [
-                CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, errorWidget: (_,__,___)=> Container(height: 420, color: Colors.grey[900])),
-                const Positioned(bottom: 10, right: 10, child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 30))
-              ]),
+            ? Container(height: 420, color: Colors.black, child: const Icon(Icons.broken_image, color: Colors.white24))
+            : _initialized
+                ? AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!))
+                : Stack(alignment: Alignment.center, children: [
+                    CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900])),
+                    const Positioned(bottom: 10, right: 10, child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 30)),
+                  ]),
       ),
     );
   }
