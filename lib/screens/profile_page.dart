@@ -1,20 +1,19 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:convert';
+import 'package:dio/dio.dart' as dio;
 import 'reel_page.dart';
 import 'login_page.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
-  @override
-  State<ProfilePage> createState() => _ProfilePageState();
+  @override State<ProfilePage> createState() => _ProfilePageState();
 }
 
 class _ProfilePageState extends State<ProfilePage> {
@@ -24,6 +23,9 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _loading = true;
   bool _uploading = false;
   final ImagePicker _picker = ImagePicker();
+
+  static const String cloudName = "b7qkm3lk";
+  static const String uploadPreset = "yuopni_upload";
 
   final List<String> avatarUrls = [
     "https://api.dicebear.com/7.x/avataaars/png?seed=1",
@@ -36,11 +38,7 @@ class _ProfilePageState extends State<ProfilePage> {
     "https://api.dicebear.com/7.x/avataaars/png?seed=8",
   ];
 
-  @override
-  void initState() {
-    super.initState();
-    _loadProfile();
-  }
+  @override void initState() { super.initState(); _loadProfile(); }
 
   Future<void> _loadProfile() async {
     var uid = FirebaseAuth.instance.currentUser?.uid;
@@ -60,110 +58,81 @@ class _ProfilePageState extends State<ProfilePage> {
     await _loadSavedAccounts();
   }
 
+  // Friends - Firestore se, Supabase hata diya - turant khulega
   Future<void> _showFriendsList() async {
     String? myUid = FirebaseAuth.instance.currentUser?.uid;
     if (myUid == null) return;
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.6,
-          maxChildSize: 0.9,
-          minChildSize: 0.4,
-          expand: false,
-          builder: (_, scrollCtrl) {
-            return FutureBuilder(
-              future: Supabase.instance.client.from('follows').select().eq('follower_uid', myUid),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator(color: Colors.black));
-                }
-                var friends = snapshot.data as List? ?? [];
-                if (friends.isEmpty) {
-                  return Column(
-                    children: [
-                      const SizedBox(height: 15),
-                      Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
-                      const SizedBox(height: 20),
-                      const Text("Friends", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
-                      const SizedBox(height: 40),
-                      const Icon(Icons.people_outline, size: 60, color: Colors.grey),
-                      const SizedBox(height: 10),
-                      const Text("Abhi koi friend nahi", style: TextStyle(color: Colors.grey)),
-                    ],
-                  );
-                }
-                return Column(
-                  children: [
-                    const SizedBox(height: 10),
-                    Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
-                    const SizedBox(height: 15),
-                    Text("Friends (${friends.length})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: ListView.builder(
-                        controller: scrollCtrl,
-                        itemCount: friends.length,
-                        itemBuilder: (_, i) {
-                          var f = friends[i];
-                          return ListTile(
-                            leading: CircleAvatar(backgroundColor: Colors.black, child: Text((f['following_uid'] ?? "U")[0].toUpperCase(), style: const TextStyle(color: Colors.white))),
-                            title: Text(f['following_uid'].toString(), style: const TextStyle(color: Colors.black, fontSize: 14)),
-                            trailing: ElevatedButton(onPressed: () {}, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, minimumSize: const Size(80, 32)), child: const Text("Message", style: TextStyle(color: Colors.white, fontSize: 12))),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+    showModalBottomSheet(context: context, backgroundColor: Colors.white, isScrollControlled: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) {
+      return DraggableScrollableSheet(initialChildSize: 0.6, maxChildSize: 0.9, minChildSize: 0.4, expand: false, builder: (_, scrollCtrl) {
+        return FutureBuilder<QuerySnapshot>(
+          future: FirebaseFirestore.instance.collection('follows').where('follower_uid', isEqualTo: myUid).get(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: Colors.black));
+            var friends = snapshot.data?.docs ?? [];
+            if (friends.isEmpty) {
+              return Column(children: [const SizedBox(height: 15), Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))), const SizedBox(height: 20), const Text("Friends", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)), const SizedBox(height: 40), const Icon(Icons.people_outline, size: 60, color: Colors.grey), const SizedBox(height: 10), const Text("Abhi koi friend nahi", style: TextStyle(color: Colors.grey))]);
+            }
+            return Column(children: [
+              const SizedBox(height: 10),
+              Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
+              const SizedBox(height: 15),
+              Text("Friends (${friends.length})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
+              const SizedBox(height: 10),
+              Expanded(child: ListView.builder(controller: scrollCtrl, itemCount: friends.length, itemBuilder: (_, i) {
+                var f = friends[i].data() as Map<String, dynamic>;
+                String fid = (f['following_uid'] ?? "").toString();
+                return FutureBuilder<DocumentSnapshot>(
+                  future: FirebaseFirestore.instance.collection('users').doc(fid).get(),
+                  builder: (_, uSnap) {
+                    String name = fid;
+                    String photo = "";
+                    if (uSnap.hasData && uSnap.data!.exists) {
+                      var u = uSnap.data!.data() as Map<String, dynamic>;
+                      name = (u['username'] ?? u['name'] ?? fid).toString();
+                      photo = (u['photoUrl'] ?? u['photo'] ?? "").toString();
+                    }
+                    return ListTile(
+                      leading: photo.isNotEmpty ? CircleAvatar(backgroundImage: NetworkImage(photo)) : CircleAvatar(backgroundColor: Colors.black, child: Text(name.isNotEmpty ? name[0].toUpperCase() : "U", style: const TextStyle(color: Colors.white))),
+                      title: Text(name, style: const TextStyle(color: Colors.black, fontSize: 14)),
+                      trailing: ElevatedButton(onPressed: () {}, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, minimumSize: const Size(80, 32)), child: const Text("Message", style: TextStyle(color: Colors.white, fontSize: 12))),
+                    );
+                  },
                 );
-              },
-            );
+              })),
+            ]);
           },
         );
-      },
-    );
+      });
+    });
   }
 
   void _showDPOptions() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.all(15),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
-          const SizedBox(height: 15),
-          const Text("Profile Photo", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
-          const SizedBox(height: 15),
-          ListTile(leading: const Icon(Icons.camera_alt, color: Colors.black), title: const Text("Camera se lo", style: TextStyle(color: Colors.black)), onTap: () { Navigator.pop(ctx); _pickAndUpload(ImageSource.camera); }),
-          ListTile(leading: const Icon(Icons.photo_library, color: Colors.black), title: const Text("Gallery se chuno", style: TextStyle(color: Colors.black)), onTap: () { Navigator.pop(ctx); _pickAndUpload(ImageSource.gallery); }),
-          ListTile(leading: const Icon(Icons.face, color: Colors.black), title: const Text("Avatar chuno", style: TextStyle(color: Colors.black)), onTap: () { Navigator.pop(ctx); _showAvatarPicker(); }),
-          if (myPhotoUrl.isNotEmpty) ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text("Photo hatao", style: TextStyle(color: Colors.red)), onTap: () { Navigator.pop(ctx); _removePhoto(); }),
-        ]),
-      ),
-    );
+    showModalBottomSheet(context: context, backgroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
+      const SizedBox(height: 15),
+      const Text("Profile Photo", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
+      const SizedBox(height: 15),
+      ListTile(leading: const Icon(Icons.camera_alt, color: Colors.black), title: const Text("Camera se lo", style: TextStyle(color: Colors.black)), onTap: () { Navigator.pop(ctx); _pickAndUpload(ImageSource.camera); }),
+      ListTile(leading: const Icon(Icons.photo_library, color: Colors.black), title: const Text("Gallery se chuno", style: TextStyle(color: Colors.black)), onTap: () { Navigator.pop(ctx); _pickAndUpload(ImageSource.gallery); }),
+      ListTile(leading: const Icon(Icons.face, color: Colors.black), title: const Text("Avatar chuno", style: TextStyle(color: Colors.black)), onTap: () { Navigator.pop(ctx); _showAvatarPicker(); }),
+      if (myPhotoUrl.isNotEmpty) ListTile(leading: const Icon(Icons.delete, color: Colors.red), title: const Text("Photo hatao", style: TextStyle(color: Colors.red)), onTap: () { Navigator.pop(ctx); _removePhoto(); }),
+    ])));
   }
 
   void _showAvatarPicker() {
     showModalBottomSheet(context: context, backgroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), height: 300, child: Column(children: [const Text("Avatar Chuno", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)), const SizedBox(height: 15), Expanded(child: GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 10, mainAxisSpacing: 10), itemCount: avatarUrls.length, itemBuilder: (_, i) => GestureDetector(onTap: () { Navigator.pop(ctx); _updatePhotoUrl(avatarUrls[i]); }, child: CircleAvatar(backgroundImage: NetworkImage(avatarUrls[i])))))])));
   }
 
+  // DP - Cloudinary se, Supabase hata diya
   Future<void> _pickAndUpload(ImageSource source) async {
     try {
       setState(() => _uploading = true);
       var xfile = await _picker.pickImage(source: source, imageQuality: 70);
       if (xfile == null) { setState(() => _uploading = false); return; }
-      File file = File(xfile.path);
-      String uid = FirebaseAuth.instance.currentUser!.uid;
-      String fileName = "$uid/${DateTime.now().millisecondsSinceEpoch}.jpg";
-      await Supabase.instance.client.storage.from('avatars').upload(fileName, file, fileOptions: const FileOptions(upsert: true));
-      String publicUrl = Supabase.instance.client.storage.from('avatars').getPublicUrl(fileName);
-      await _updatePhotoUrl(publicUrl);
+      dio.Dio dioClient = dio.Dio();
+      dio.FormData formData = dio.FormData.fromMap({'upload_preset': uploadPreset, 'file': await dio.MultipartFile.fromFile(xfile.path)});
+      var res = await dioClient.post("https://api.cloudinary.com/v1_1/$cloudName/image/upload", data: formData);
+      await _updatePhotoUrl(res.data['secure_url']);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
     } finally { if (mounted) setState(() => _uploading = false); }
@@ -228,37 +197,18 @@ class _ProfilePageState extends State<ProfilePage> {
       const SizedBox(height: 15),
       const Text("Switch Account", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
       const SizedBox(height: 10),
-      ListTile(
-        leading: myPhotoUrl.isNotEmpty ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(myPhotoUrl)) : CircleAvatar(radius: 22, child: Text(myDisplayName.isNotEmpty ? myDisplayName[0].toUpperCase() : "U")),
-        title: Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        subtitle: Text(FirebaseAuth.instance.currentUser?.email ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
-        trailing: const Icon(Icons.check_circle, color: Colors.green),
-      ),
+      ListTile(leading: myPhotoUrl.isNotEmpty ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(myPhotoUrl)) : CircleAvatar(radius: 22, child: Text(myDisplayName.isNotEmpty ? myDisplayName[0].toUpperCase() : "U")), title: Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), subtitle: Text(FirebaseAuth.instance.currentUser?.email ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)), trailing: const Icon(Icons.check_circle, color: Colors.green)),
       const Divider(),
       ...savedAccounts.where((a) => a['uid'] != FirebaseAuth.instance.currentUser?.uid).map((acc) => ListTile(
         leading: acc['photo'] != "" ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(acc['photo'])) : CircleAvatar(radius: 22, child: Text((acc['name'] ?? "U")[0].toUpperCase())),
         title: Text(acc['name'] ?? "", style: const TextStyle(color: Colors.black)),
         subtitle: Text(acc['email'] ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
         trailing: IconButton(icon: const Icon(Icons.delete, size: 20), onPressed: () async { await _removeAccount(acc['uid']); Navigator.pop(ctx); _switchAccountDialog(); }),
-        onTap: () async {
-          Navigator.pop(ctx);
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("${acc['email']} se login karo")));
-          _goToLogin(isAddAccount: true);
-        },
+        onTap: () async { Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("${acc['email']} se login karo"))); _goToLogin(isAddAccount: true); },
       )),
       const SizedBox(height: 6),
-      ListTile(
-        leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.add, color: Colors.black)),
-        title: const Text("Add Account / Sign In", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        subtitle: const Text("Dusre Gmail / Mobile se login karo", style: TextStyle(color: Colors.grey, fontSize: 12)),
-        onTap: () { Navigator.pop(ctx); _goToLogin(isAddAccount: true); },
-      ),
-      ListTile(
-        leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.person_add, color: Colors.black)),
-        title: const Text("Create New Account / Sign Up", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        subtitle: const Text("Naye Gmail se naya ID banao", style: TextStyle(color: Colors.grey, fontSize: 12)),
-        onTap: () { Navigator.pop(ctx); _goToLogin(isAddAccount: true); },
-      ),
+      ListTile(leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.add, color: Colors.black)), title: const Text("Add Account / Sign In", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), subtitle: const Text("Dusre Gmail / Mobile se login karo", style: TextStyle(color: Colors.grey, fontSize: 12)), onTap: () { Navigator.pop(ctx); _goToLogin(isAddAccount: true); }),
+      ListTile(leading: const CircleAvatar(backgroundColor: Colors.black12, child: Icon(Icons.person_add, color: Colors.black)), title: const Text("Create New Account / Sign Up", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), subtitle: const Text("Naye Gmail se naya ID banao", style: TextStyle(color: Colors.grey, fontSize: 12)), onTap: () { Navigator.pop(ctx); _goToLogin(isAddAccount: true); }),
       const SizedBox(height: 10),
       SizedBox(width: double.infinity, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.red, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))), child: const Text("Logout", style: TextStyle(color: Colors.white)), onPressed: () async { Navigator.pop(ctx); _goToLogin(isAddAccount: false); })),
       SizedBox(height: MediaQuery.of(ctx).viewInsets.bottom + 10)
@@ -275,18 +225,10 @@ class _ProfilePageState extends State<ProfilePage> {
     return docs;
   }
 
-  bool _isVideoDoc(Map<String, dynamic> d) {
-    return d['isVideo'] == true || (d['mediaUrl'] ?? '').toString().contains('.mp4') || (d['type'] ?? '') == 'reel' || (d['type'] ?? '') == 'video';
-  }
+  bool _isVideoDoc(Map<String, dynamic> d) => d['isVideo'] == true || (d['mediaUrl'] ?? '').toString().contains('.mp4') || (d['type'] ?? '') == 'reel' || (d['type'] ?? '') == 'video';
 
-  // Profile Grid me Reel kholo - sahi index ke saath, gaana ke saath
   void _openReel(List<QueryDocumentSnapshot> allDocs, int tappedIndex) {
-    // Sirf Video wale nikaalo, Photo ko hata do - warna galat Reel khulega
-    var videos = allDocs.where((doc) {
-      var d = doc.data() as Map<String, dynamic>;
-      return _isVideoDoc(d);
-    }).toList();
-    // Tapped wali ka sahi index dhoondo
+    var videos = allDocs.where((doc) => _isVideoDoc(doc.data() as Map<String, dynamic>)).toList();
     String tappedId = allDocs[tappedIndex].id;
     int correctIndex = videos.indexWhere((doc) => doc.id == tappedId);
     if (correctIndex < 0) correctIndex = 0;
@@ -299,65 +241,33 @@ class _ProfilePageState extends State<ProfilePage> {
     String songName = (data['songName'] ?? '').toString();
     String songUrl = (data['songUrl'] ?? '').toString();
     bool hasSong = songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
-    int views = (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) as int;
-    if (views == 0) {
-      var v = data['views'];
-      if (v is String) views = int.tryParse(v) ?? 0;
-    }
+    int views = (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) is int ? (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) as int : int.tryParse((data['views'] ?? "").toString()) ?? 0;
     String displayUrl = thumb.isNotEmpty ? thumb : mediaUrl;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        displayUrl.isNotEmpty
-            ? CachedNetworkImage(
-                imageUrl: displayUrl,
-                fit: BoxFit.cover,
-                placeholder: (_, __) => Container(color: Colors.grey[200], child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
-                errorWidget: (_, __, ___) => Container(
-                  decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
-                  child: const Center(child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 36)),
-                ),
-              )
-            : Container(
-                decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])),
-                child: const Center(child: Icon(Icons.videocam, color: Colors.white54, size: 30)),
-              ),
-        Positioned(
-          bottom: 0,
-          left: 0,
-          right: 0,
-          child: Container(
-            height: 50,
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])),
-          ),
-        ),
-        const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
-        // Gaana hai to upar music icon - Instagram jaisa
-        if (hasSong)
-          Positioned(
-            top: 5,
-            right: 5,
-            child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14)),
-          ),
-        Positioned(
-          bottom: 5,
-          left: 5,
-          child: Row(
-            children: [
-              const Icon(Icons.visibility, color: Colors.white, size: 14),
-              const SizedBox(width: 3),
-              Text(_formatViews(views), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-            ],
-          ),
-        ),
-      ],
-    );
+    return Stack(fit: StackFit.expand, children: [
+      displayUrl.isNotEmpty ? CachedNetworkImage(imageUrl: displayUrl, fit: BoxFit.cover, placeholder: (_, __) => Container(color: Colors.grey[200], child: const Center(child: CircularProgressIndicator(strokeWidth: 2))), errorWidget: (_, __, ___) => Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: const Center(child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 36)))) : Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: const Center(child: Icon(Icons.videocam, color: Colors.white54, size: 30))),
+      Positioned(bottom: 0, left: 0, right: 0, child: Container(height: 50, decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])))),
+      const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
+      if (hasSong) Positioned(top: 5, right: 5, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14))),
+      Positioned(bottom: 5, left: 5, child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 3), Text(_formatViews(views), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))])),
+    ]);
   }
 
   String _formatViews(int views) {
     if (views >= 1000000) return "${(views / 1000000).toStringAsFixed(1)}M";
     if (views >= 1000) return "${(views / 1000).toStringAsFixed(1)}K";
     return views.toString();
+  }
+
+  Widget _buildGrid(List<QueryDocumentSnapshot> docs, bool onlyVideos) {
+    var list = onlyVideos ? docs.where((doc) => _isVideoDoc(doc.data() as Map<String, dynamic>)).toList() : docs;
+    if (list.isEmpty) return Center(child: Text(onlyVideos ? "Abhi koi Reel nahi" : "Abhi koi Post nahi", style: const TextStyle(color: Colors.black)));
+    return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: list.length, itemBuilder: (_, i) {
+      var d = list[i].data() as Map<String, dynamic>;
+      return GestureDetector(onTap: () {
+        if (!_isVideoDoc(d)) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Ye Photo hai"))); return; }
+        _openReel(list, i);
+      }, child: _buildReelItem(d));
+    });
   }
 
   @override
@@ -387,41 +297,14 @@ class _ProfilePageState extends State<ProfilePage> {
             const Divider(height: 1),
             Expanded(
               child: TabBarView(children: [
-                StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(),
-                  builder: (c, snap) {
-                    if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.black));
-                    if (snap.data!.docs.isEmpty) return const Center(child: Text("Abhi koi Post nahi", style: TextStyle(color: Colors.black)));
-                    var docs = _sortDocs(snap.data!.docs);
-                    return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: docs.length, itemBuilder: (_, i) {
-                      var d = docs[i].data() as Map<String, dynamic>;
-                      return GestureDetector(
-                        onTap: () {
-                          // Photo hai to Reel mat kholo, Video hai to sahi Reel kholo
-                          if (!_isVideoDoc(d)) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Ye Photo hai")));
-                            return;
-                          }
-                          _openReel(docs, i);
-                        },
-                        child: _buildReelItem(d),
-                      );
-                    });
-                  },
-                ),
-                StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(),
-                  builder: (c, snap) {
-                    if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.black));
-                    var all = _sortDocs(snap.data!.docs);
-                    var reels = all.where((doc) { var d = doc.data() as Map<String, dynamic>; return _isVideoDoc(d); }).toList();
-                    if (reels.isEmpty) return const Center(child: Text("Abhi koi Reel nahi", style: TextStyle(color: Colors.black)));
-                    return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: reels.length, itemBuilder: (_, i) {
-                      var d = reels[i].data() as Map<String, dynamic>;
-                      return GestureDetector(onTap: () => _openReel(reels, i), child: _buildReelItem(d));
-                    });
-                  },
-                ),
+                StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(), builder: (c, snap) {
+                  if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.black));
+                  return _buildGrid(_sortDocs(snap.data!.docs), false);
+                }),
+                StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(), builder: (c, snap) {
+                  if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.black));
+                  return _buildGrid(_sortDocs(snap.data!.docs), true);
+                }),
               ]),
             ),
           ],
