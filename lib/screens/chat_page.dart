@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:dio/dio.dart' as dio;
 
 class ChatPage extends StatefulWidget {
   final String otherUid;
@@ -25,6 +25,10 @@ class _ChatPageState extends State<ChatPage> {
   late String chatId;
   bool _sending = false;
   bool _ready = false;
+
+  // Cloudinary - Wahi jo Upload Page me hai
+  static const String cloudName = "b7qkm3lk";
+  static const String uploadPreset = "yuopni_upload";
 
   @override
   void initState() {
@@ -101,6 +105,20 @@ class _ChatPageState extends State<ChatPage> {
     _scrollToBottom();
   }
 
+  // Cloudinary se Upload - Supabase hata diya
+  Future<String> _uploadToCloudinary(File file, bool isVideo) async {
+    dio.Dio dioClient = dio.Dio();
+    dio.FormData formData = dio.FormData.fromMap({
+      'upload_preset': uploadPreset,
+      'file': await dio.MultipartFile.fromFile(file.path),
+    });
+    var res = await dioClient.post(
+      "https://api.cloudinary.com/v1_1/$cloudName/${isVideo ? "video" : "image"}/upload",
+      data: formData,
+    );
+    return res.data['secure_url'];
+  }
+
   Future<void> _sendMedia(ImageSource source, bool isVideo) async {
     final picker = ImagePicker();
     final XFile? file = isVideo ? await picker.pickVideo(source: source) : await picker.pickImage(source: source, imageQuality: 70);
@@ -108,10 +126,7 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => _sending = true);
     try {
       String curUid = FirebaseAuth.instance.currentUser!.uid;
-      String fileName = "${curUid}_${DateTime.now().millisecondsSinceEpoch}.${isVideo ? 'mp4' : 'jpg'}";
-      String path = "chat_media/$fileName";
-      await Supabase.instance.client.storage.from('videos').upload(path, File(file.path));
-      String url = Supabase.instance.client.storage.from('videos').getPublicUrl(path);
+      String url = await _uploadToCloudinary(File(file.path), isVideo);
       await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
         'sender': curUid,
         'type': isVideo ? 'video' : 'image',
@@ -148,7 +163,6 @@ class _ChatPageState extends State<ChatPage> {
     Navigator.push(context, MaterialPageRoute(builder: (_) => MediaViewerPage(url: url, isVideo: isVideo)));
   }
 
-  // Chat me kisi bhi type ka message dikhane wala
   Widget _buildMessage(Map<String, dynamic> d) {
     String type = d['type'] ?? 'text';
     if (type == 'text') {
@@ -158,7 +172,6 @@ class _ChatPageState extends State<ChatPage> {
       return GestureDetector(onTap: () => _openMediaViewer(d['mediaUrl'], false), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: CachedNetworkImage(imageUrl: d['mediaUrl'], width: 200, fit: BoxFit.cover)));
     }
     if (type == 'reel') {
-      // Reel + Gaana - Instagram jaisa
       return ChatReelCard(
         videoUrl: (d['videoUrl'] ?? d['mediaUrl'] ?? '').toString(),
         songUrl: (d['songUrl'] ?? '').toString(),
@@ -167,7 +180,6 @@ class _ChatPageState extends State<ChatPage> {
         thumbnail: (d['thumbnail'] ?? '').toString(),
       );
     }
-    // Normal video
     return GestureDetector(onTap: () => _openMediaViewer(d['mediaUrl'], true), child: Stack(alignment: Alignment.center, children: [Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40)), const Icon(Icons.play_circle_fill, color: Colors.white, size: 55)]));
   }
 
@@ -195,7 +207,6 @@ class _ChatPageState extends State<ChatPage> {
   }
 }
 
-// Chat me Reel + Gaana - Tap karo to bajega
 class ChatReelCard extends StatefulWidget {
   final String videoUrl, songUrl, songName, caption, thumbnail;
   const ChatReelCard({super.key, required this.videoUrl, required this.songUrl, required this.songName, required this.caption, required this.thumbnail});
