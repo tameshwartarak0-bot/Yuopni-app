@@ -3,9 +3,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
-import 'package:image_picker/image_picker.dart'
+import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:just_audio/just_audio.dart';
@@ -16,7 +17,6 @@ import 'upload_page.dart';
 import '../data/songs_data.dart';
 // ignore: unused_import
 import 'main_screen.dart';
-import 'package:flutter/foundation.dart';
 
 class CameraPage extends StatefulWidget {
   const CameraPage({super.key});
@@ -51,7 +51,6 @@ class _CameraPageState extends State<CameraPage> {
     {"name": "Natural", "filter": ColorFilter.matrix([1.05, 0, 0, 0, 3, 0, 1.05, 0, 0, 3, 0, 0, 1.05, 0, 3, 0, 0, 0, 1, 0])},
   ];
 
-  // AI - Face Detection + Sticker + Beauty - No Emoji
   late final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: true, enableLandmarks: true, performanceMode: FaceDetectorMode.fast));
   List<Face> _faces = [];
   bool _isDetecting = false;
@@ -535,30 +534,4 @@ class _CameraPageState extends State<CameraPage> {
               GestureDetector(onTap: _pickGallery, child: const Column(children: [Icon(Icons.photo_library, color: Colors.white, size: 32), SizedBox(height: 4), Text("Gallery", style: TextStyle(color: Colors.white, fontSize: 12))])),
               GestureDetector(
                 onTap: _mode == "Story" ? _takePhoto : _toggleRec,
-                child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _isRec ? Colors.red : Colors.white, width: 4)), child: Container(padding: const EdgeInsets.all(30), decoration: BoxDecoration(color: _isRec ? Colors.red : Colors.white, shape: BoxShape.circle), child: Icon(_mode == "Story" ? Icons.camera_alt : Icons.videocam, size: 32, color: Colors.black))),
-              ),
-              Column(
-                children: [
-                  Row(
-                    children: [
-                      GestureDetector(
-                        onTap: _showBeautyFilters,
-                        child: Column(children: [Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white24, shape: BoxShape.circle, border: Border.all(color: Colors.pink, width: 1)), child: const Icon(Icons.face_retouching_natural, color: Colors.white, size: 28)), const SizedBox(height: 4), Text(_filters[_selectedFilter]['name'] as String, style: const TextStyle(color: Colors.white, fontSize: 12))]),
-                      ),
-                      const SizedBox(width: 10),
-                      GestureDetector(
-                        onTap: _showStickerSheet,
-                        child: Column(children: [Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white24, shape: BoxShape.circle, border: Border.all(color: Colors.yellow, width: 1)), child: const Icon(Icons.emoji_emotions, color: Colors.white, size: 28)), const SizedBox(height: 4), Text(_selectedSticker, style: const TextStyle(color: Colors.white, fontSize: 12))]),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        if (_isRec) Positioned(top: 80, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(20)), child: Text(_fmt(_sec), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))))),
-      ]),
-    );
-  }
-}
+                child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: _isRec ? Colors.red : Colors.white, width: 4)), child: Container(padding: const EdgeInsets.all(30), decoration: BoxDecoration(color: _isRec ? Colors.red : Colors.white, shape: BoxShape.circle),
