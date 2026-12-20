@@ -43,13 +43,31 @@ class _UploadPageState extends State<UploadPage> {
       _isVideo = widget.isVideo ?? false;
       _isLongVideo = widget.isLong ?? false;
       _song = widget.songName ?? "No Song";
-      _songUrl = widget.songUrl ?? "";
+      // ✅ FIX - No Song hai to URL khali karo, warna purana URL chipka rahega
+      _songUrl = (_song == "No Song") ? "" : (widget.songUrl ?? "").trim();
+      if (_songUrl == " ") _songUrl = "";
       if (_isVideo && _file != null) _loadVideo(_file!);
       _descCtrl.text = _song != "No Song" ? "Song: $_song" : "";
     }
   }
 
   String _fmt(int sec) { final m = sec ~/ 60; final s = sec % 60; return "$m:${s.toString().padLeft(2, '0')}"; }
+
+  // ✅ FIX 1 - Preview me Song hai to Video Mute + Song bajega, nahi to Video ka asli Sound bajega
+  Future<void> _playPreviewWithSong() async {
+    if (_previewCtrl == null) return;
+    try {
+      if (_song != "No Song" && _songUrl.isNotEmpty) {
+        await _previewCtrl!.setVolume(0);
+        await _audioPlayer.stop();
+        await _audioPlayer.setUrl(_songUrl);
+        await _audioPlayer.play();
+      } else {
+        await _previewCtrl!.setVolume(1.0);
+        await _audioPlayer.stop();
+      }
+    } catch (_) {}
+  }
 
   Future<void> _loadVideo(File file) async {
     _previewCtrl?.dispose();
@@ -66,14 +84,19 @@ class _UploadPageState extends State<UploadPage> {
         setState(() => _showTrimmer = false);
       }
       _previewCtrl!.setLooping(true);
-      _previewCtrl!.play();
+      await _playPreviewWithSong();
+      await _previewCtrl!.play();
       setState(() {});
     }
   }
 
   Future<void> _pickImage() async {
     final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 50);
-    if (x != null) { _previewCtrl?.dispose(); _previewCtrl = null; setState(() { _file = File(x.path); _isVideo = false; _isLongVideo = false; _showTrimmer = false; }); }
+    if (x != null) {
+      await _audioPlayer.stop();
+      _previewCtrl?.dispose(); _previewCtrl = null;
+      setState(() { _file = File(x.path); _isVideo = false; _isLongVideo = false; _showTrimmer = false; });
+    }
   }
 
   Future<void> _pickVideo() async {
@@ -112,14 +135,19 @@ class _UploadPageState extends State<UploadPage> {
             var songs = snap.data ?? [];
             if (songs.isEmpty) return const Center(child: Text("Koi gaana nahi mila", style: TextStyle(color: Colors.white54)));
             return ListView.builder(itemCount: songs.length, itemBuilder: (ctx, i) {
-              var s = songs[i]; String name = s['name'].toString(); String url = s['previewUrl'].toString();
+              var s = songs[i]; String name = s['name'].toString(); String url = (s['previewUrl'] ?? "").toString();
               bool selected = _song == name;
               return ListTile(
                 leading: s['image'].toString().isNotEmpty ? CircleAvatar(backgroundImage: NetworkImage(s['image'].toString())) : const CircleAvatar(child: Icon(Icons.music_note)),
                 title: Text(name, style: TextStyle(color: selected ? Colors.pink : Colors.white, fontSize: 14)),
                 subtitle: Text(s['artist'].toString(), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                 trailing: IconButton(icon: const Icon(Icons.play_circle, color: Colors.white70), onPressed: () async { if (url.isEmpty) return; await _audioPlayer.stop(); try { await _audioPlayer.setUrl(url); await _audioPlayer.play(); } catch (_) {} }),
+                // ✅ FIX 2 - Khali URL wala gaana select hi nahi hoga
                 onTap: () async {
+                  if (url.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Is gaane ka preview nahi mila, dusra gaana try karo")));
+                    return;
+                  }
                   setState(() { _song = name; _songUrl = url; _descCtrl.text = "Song: $name"; });
                   Navigator.pop(context); await _audioPlayer.stop();
                   try { await _audioPlayer.setUrl(url); await _audioPlayer.play(); if (_previewCtrl != null) await _previewCtrl!.setVolume(0); } catch (_) {}
@@ -127,7 +155,11 @@ class _UploadPageState extends State<UploadPage> {
               );
             });
           })),
-          ListTile(leading: const CircleAvatar(child: Icon(Icons.music_off)), title: const Text("No Song", style: TextStyle(color: Colors.white)), onTap: () { setState(() { _song = "No Song"; _songUrl = ""; }); Navigator.pop(context); _audioPlayer.stop(); }),
+          ListTile(leading: const CircleAvatar(child: Icon(Icons.music_off)), title: const Text("No Song", style: TextStyle(color: Colors.white)), onTap: () {
+            setState(() { _song = "No Song"; _songUrl = ""; _descCtrl.text = ""; });
+            Navigator.pop(context); _audioPlayer.stop();
+            _previewCtrl?.setVolume(1.0);
+          }),
         ]));
       });
     });
@@ -145,11 +177,11 @@ class _UploadPageState extends State<UploadPage> {
     bool isLong = _isLongVideo;
     String title = _titleCtrl.text.trim();
     String desc = _descCtrl.text.trim();
-    String sName = _song;
-    String sUrl = _songUrl;
+    // ✅ FIX 3 - No Song hai to songUrl pakka khali jayega, " " nahi jayega
+    String sName = (_song == "No Song") ? "No Song" : _song;
+    String sUrl = (_song == "No Song") ? "" : _songUrl.trim();
     int dur = _endValue > 0 ? (_endValue - _startValue).toInt() : _previewCtrl?.value.duration.inSeconds ?? 0;
 
-    // Background me shuru karo - Page ka wait mat karo
     UploadService.startUpload(
       file: file,
       isVideo: isV,
@@ -163,7 +195,7 @@ class _UploadPageState extends State<UploadPage> {
 
     _audioPlayer.stop();
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Upload Background me chal raha hai ✅ - Notification me dekho")));
-    Navigator.pop(context); // Turant Home Page
+    Navigator.pop(context);
   }
 
   @override void dispose() { _previewCtrl?.dispose(); _audioPlayer.dispose(); _titleCtrl.dispose(); _descCtrl.dispose(); VideoCompress.dispose(); super.dispose(); }
@@ -180,7 +212,10 @@ class _UploadPageState extends State<UploadPage> {
         const SizedBox(height: 12),
         SizedBox(width: double.infinity, child: OutlinedButton.icon(icon: const Icon(Icons.face_retouching_natural, color: Colors.cyan), label: const Text("AR Filter Camera 📸", style: TextStyle(color: Colors.cyan, fontWeight: FontWeight.bold)), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.cyan)), onPressed: () { Navigator.push(context, MaterialPageRoute(builder: (_) => const ARFilterPage())); })),
         const SizedBox(height: 12),
-        Container(height: 220, width: double.infinity, decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(12)), child: _file == null ? const Icon(Icons.videocam, size: 60, color: Colors.green) : _isVideo ? (_previewCtrl?.value.isInitialized == true ? Stack(alignment: Alignment.center, children: [ClipRRect(borderRadius: BorderRadius.circular(12), child: AspectRatio(aspectRatio: _previewCtrl!.value.aspectRatio, child: VideoPlayer(_previewCtrl!))), GestureDetector(onTap: () { setState(() { _previewCtrl!.value.isPlaying ? _previewCtrl!.pause() : _previewCtrl!.play(); }); }, child: Icon(_previewCtrl!.value.isPlaying ? Icons.pause_circle : Icons.play_circle, size: 50, color: Colors.white70))]) : Center(child: Text(_file!.path.split('/').last, style: const TextStyle(color: Colors.white70)))) : ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(_file!, fit: BoxFit.cover, width: double.infinity))),
+        Container(height: 220, width: double.infinity, decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(12)), child: _file == null ? const Icon(Icons.videocam, size: 60, color: Colors.green) : _isVideo ? (_previewCtrl?.value.isInitialized == true ? Stack(alignment: Alignment.center, children: [ClipRRect(borderRadius: BorderRadius.circular(12), child: AspectRatio(aspectRatio: _previewCtrl!.value.aspectRatio, child: VideoPlayer(_previewCtrl!))), GestureDetector(onTap: () async {
+          if (_previewCtrl!.value.isPlaying) { await _previewCtrl!.pause(); await _audioPlayer.pause(); } else { await _previewCtrl!.play(); if (_song != "No Song" && _songUrl.isNotEmpty) await _audioPlayer.play(); }
+          setState(() {});
+        }, child: Icon(_previewCtrl!.value.isPlaying ? Icons.pause_circle : Icons.play_circle, size: 50, color: Colors.white70))]) : Center(child: Text(_file!.path.split('/').last, style: const TextStyle(color: Colors.white70)))) : ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(_file!, fit: BoxFit.cover, width: double.infinity))),
         const SizedBox(height: 12),
         if (_showTrimmer && _previewCtrl != null) Column(children: [
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text("Start: ${_fmt(_startValue.toInt())}", style: const TextStyle(color: Colors.white70, fontSize: 12)), Text("End: ${_fmt(_endValue.toInt())}", style: const TextStyle(color: Colors.white70, fontSize: 12))]),
@@ -195,7 +230,6 @@ class _UploadPageState extends State<UploadPage> {
           Expanded(child: OutlinedButton(onPressed: _pickLongVideo, style: OutlinedButton.styleFrom(foregroundColor: Colors.red), child: const Text("Video"))),
         ]),
         const SizedBox(height: 20),
-        // % wala bar HATA DIYA - ab sirf Notification me dikhega
         SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _upload, style: ElevatedButton.styleFrom(backgroundColor: _isLongVideo ? Colors.red : Colors.white, foregroundColor: _isLongVideo ? Colors.white : Colors.black, padding: const EdgeInsets.symmetric(vertical: 14)), child: const Text("Upload Karo"))),
       ])),
     );
