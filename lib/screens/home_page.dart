@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import '../global.dart';
 import 'reel_page.dart';
@@ -56,14 +57,22 @@ class HomePage extends StatelessWidget {
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     var data = docs[i].data() as Map<String, dynamic>;
-                    String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString();
-                    String thumbUrl = (data['thumbnail'] ?? mediaUrl).toString();
-                    bool isVideo = data['isVideo'] == true || mediaUrl.toLowerCase().contains(".mp4");
+                    // ✅ FIX - videoUrl PEHLE, mediaUrl baad me
+                    String videoUrl = (data['videoUrl'] ?? data['mediaUrl'] ?? '').toString().trim();
+                    String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
+                    String thumbUrl = (data['thumbnail'] ?? data['imageUrl'] ?? mediaUrl).toString().trim();
+                    // Purane Post me thumbnail me Video ka URL hai to usko Photo mat samjho
+                    if (thumbUrl.toLowerCase().contains('.mp4')) thumbUrl = "";
+                    // ✅ Photo ko Video mat samjho
+                    bool isVideo = data['isVideo'] == true;
+                    if (!isVideo && videoUrl.toLowerCase().contains('.mp4')) isVideo = true;
+                    if (isVideo && videoUrl.isEmpty) isVideo = false;
                     String title = (data['title'] ?? data['caption'] ?? '').toString();
                     String displayName = (data['username'] ?? 'User').toString();
                     if (displayName.contains('@')) displayName = 'User';
                     String photoUrl = (data['userPhoto'] ?? '').toString();
                     String songName = (data['songName'] ?? '').toString();
+                    String songUrl = (data['songUrl'] ?? '').toString().trim();
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -75,7 +84,7 @@ class HomePage extends StatelessWidget {
                           subtitle: Text(title, style: const TextStyle(color: Colors.white70, fontSize: 12), maxLines: 2),
                         ),
                         if (isVideo)
-                          AutoPlayVideoCard(videoUrl: mediaUrl, thumbUrl: thumbUrl, docs: docs, index: i, docId: docs[i].id)
+                          AutoPlayVideoCard(videoUrl: videoUrl, thumbUrl: thumbUrl, songUrl: songUrl, songName: songName, docs: docs, index: i, docId: docs[i].id)
                         else
                           CachedNetworkImage(imageUrl: mediaUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 800),
                         if (songName.isNotEmpty && songName != "No Song")
@@ -85,9 +94,9 @@ class HomePage extends StatelessWidget {
                               const Icon(Icons.music_note, color: Colors.pink, size: 14),
                               const SizedBox(width: 5),
                               Expanded(child: Text(songName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12))),
-                              const Icon(Icons.volume_off, color: Colors.white54, size: 14),
+                              const Icon(Icons.volume_up, color: Colors.green, size: 14),
                               const SizedBox(width: 4),
-                              const Text("Tap karke gaana suno", style: TextStyle(color: Colors.white54, fontSize: 11)),
+                              const Text("Gaana baj raha hai", style: TextStyle(color: Colors.white54, fontSize: 11)),
                             ]),
                           ),
                       ]),
@@ -105,34 +114,71 @@ class HomePage extends StatelessWidget {
 
 class AutoPlayVideoCard extends StatefulWidget {
   final String videoUrl, thumbUrl, docId;
+  final String songUrl, songName;
   final List<QueryDocumentSnapshot> docs;
   final int index;
-  const AutoPlayVideoCard({super.key, required this.videoUrl, required this.thumbUrl, required this.docs, required this.index, required this.docId});
+  const AutoPlayVideoCard({super.key, required this.videoUrl, required this.thumbUrl, required this.docs, required this.index, required this.docId, this.songUrl = "", this.songName = "No Song"});
   @override State<AutoPlayVideoCard> createState() => _AutoPlayVideoCardState();
 }
 
 class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   VideoPlayerController? _controller;
+  final AudioPlayer _songPlayer = AudioPlayer();
   bool _initialized = false;
   bool _isError = false;
   bool _isInitializing = false;
   bool _isVisible = false;
+  String _currentSongUrl = "";
+
+  bool get _hasSong => widget.songUrl.trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
+    _songPlayer.setLoopMode(LoopMode.one);
     pauseReelsNotifier.addListener(_handleGlobalPause);
     currentPlayingId.addListener(_handleCurrentChange);
   }
 
-  // Dusra Video Screen me aaya to ye band ho jayega - yahi main fix hai
   void _handleCurrentChange() {
     if (!mounted || _controller == null || !_initialized) return;
     if (currentPlayingId.value != widget.docId) {
       if (_controller!.value.isPlaying) _controller!.pause();
+      _songPlayer.pause();
     } else {
-      if (!_controller!.value.isPlaying && _isVisible && !pauseReelsNotifier.value) _controller!.play();
+      if (!_controller!.value.isPlaying && _isVisible && !pauseReelsNotifier.value) {
+        _playWithSong();
+      }
     }
+  }
+
+  // ✅ FIX - Home ka asli fix - Song hai to Video Mute + Song bajao, nahi to Video ka Sound bajao
+  Future<void> _playWithSong() async {
+    if (_controller == null || !mounted) return;
+    try {
+      if (_hasSong) {
+        await _controller!.setVolume(0);
+        if (_currentSongUrl != widget.songUrl.trim()) {
+          _currentSongUrl = widget.songUrl.trim();
+          await _songPlayer.stop();
+          await _songPlayer.setUrl(_currentSongUrl);
+        }
+        await _controller!.play();
+        if (!_songPlayer.playing) await _songPlayer.play();
+      } else {
+        await _controller!.setVolume(1.0);
+        await _songPlayer.stop();
+        _currentSongUrl = "";
+        await _controller!.play();
+      }
+    } catch (_) {
+      try { await _controller!.play(); } catch (_) {}
+    }
+  }
+
+  Future<void> _pauseAll() async {
+    try { await _controller?.pause(); } catch (_) {}
+    try { await _songPlayer.pause(); } catch (_) {}
   }
 
   Future<void> _initVideo() async {
@@ -146,13 +192,13 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       final controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
       await controller.initialize();
       await controller.setLooping(true);
-      await controller.setVolume(0);
+      // Pehle se Volume sahi kar do
+      await controller.setVolume(_hasSong ? 0 : 1.0);
       if (!mounted) { controller.dispose(); return; }
       _controller = controller;
       setState(() { _initialized = true; _isInitializing = false; });
-      // Sirf tabhi Play karo jab ye abhi bhi Screen me hai aur ye hi Current hai
       if (_isVisible && currentPlayingId.value == widget.docId && !pauseReelsNotifier.value) {
-        _controller?.play();
+        _playWithSong();
       }
     } catch (e) {
       _isInitializing = false;
@@ -162,24 +208,27 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
 
   void _handleGlobalPause() {
     if (!_initialized || _controller == null) return;
-    if (pauseReelsNotifier.value) _controller!.pause();
-    else if (_isVisible && currentPlayingId.value == widget.docId) _controller!.play();
+    if (pauseReelsNotifier.value) {
+      _pauseAll();
+    } else if (_isVisible && currentPlayingId.value == widget.docId) {
+      _playWithSong();
+    }
   }
 
   void _onVisibilityChanged(VisibilityInfo info) {
-    bool nowVisible = info.visibleFraction > 0.6; // 60% dikha to hi chalega
+    bool nowVisible = info.visibleFraction > 0.6;
     if (nowVisible == _isVisible && nowVisible) return;
     _isVisible = nowVisible;
     if (nowVisible) {
-      currentPlayingId.value = widget.docId; // Main ab Screen me hu, baaki sab band
+      currentPlayingId.value = widget.docId;
       if (!_initialized && !_isError) {
         _initVideo();
       } else if (_initialized && !pauseReelsNotifier.value) {
-        _controller?.play();
+        _playWithSong();
       }
     } else {
       if (currentPlayingId.value == widget.docId) currentPlayingId.value = null;
-      _controller?.pause();
+      _pauseAll();
     }
   }
 
@@ -189,6 +238,7 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
     pauseReelsNotifier.removeListener(_handleGlobalPause);
     currentPlayingId.removeListener(_handleCurrentChange);
     _controller?.dispose();
+    _songPlayer.dispose();
     super.dispose();
   }
 
@@ -199,12 +249,11 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       onVisibilityChanged: _onVisibilityChanged,
       child: InkWell(
         onTap: () {
-          _controller?.pause();
+          _pauseAll();
           pauseReelsNotifier.value = true;
           currentPlayingId.value = null;
           Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(myReels: widget.docs, initialIndex: widget.index))).then((_) {
             pauseReelsNotifier.value = false;
-            // Wapas aaye to fir se check karo kaun Screen me hai
             if (_isVisible) currentPlayingId.value = widget.docId;
           });
         },
@@ -215,9 +264,13 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
           child: _isError
               ? const Icon(Icons.broken_image, color: Colors.white24)
               : _initialized
-                  ? AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!))
+                  ? Stack(children: [
+                      AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!)),
+                      // Song chal raha hai to upar dikhega
+                      if (_hasSong) const Positioned(top: 10, right: 10, child: Row(children: [Icon(Icons.music_note, color: Colors.white, size: 14), SizedBox(width: 4), Text("Song 🎵", style: TextStyle(color: Colors.white, fontSize: 11))])),
+                    ])
                   : Stack(alignment: Alignment.center, children: [
-                      CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900])),
+                      if (widget.thumbUrl.isNotEmpty) CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900])) else Container(height: 420, color: Colors.grey[900]),
                       const Positioned(bottom: 10, right: 10, child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 30)),
                       if (_isInitializing) const CircularProgressIndicator(color: Colors.white),
                     ]),
