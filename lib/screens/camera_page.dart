@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
@@ -92,11 +91,12 @@ class _CameraPageState extends State<CameraPage> {
     if (mounted) setState(() => _faces = []);
   }
 
+  // ✅ FIX 1 - WriteBuffer hata diya, BytesBuilder laga diya - ab Build Error nahi aayega
   InputImage? _inputImageFromCamera(CameraImage image) {
     try {
-      final WriteBuffer allBytes = WriteBuffer();
-      for (final Plane plane in image.planes) { allBytes.putUint8List(plane.bytes); }
-      final bytes = allBytes.done().buffer.asUint8List();
+      final BytesBuilder builder = BytesBuilder();
+      for (final Plane plane in image.planes) { builder.add(plane.bytes); }
+      final Uint8List bytes = builder.toBytes();
       final camera = _cameras[_selectedCam];
       InputImageRotation rotation = InputImageRotation.rotation0deg;
       if (camera.sensorOrientation == 90) rotation = InputImageRotation.rotation90deg;
@@ -187,7 +187,7 @@ class _CameraPageState extends State<CameraPage> {
     } else {
       try {
         await _stopFaceDetection();
-        if (_song != "No Song" && _currentSongUrl != null) {
+        if (_song != "No Song" && _currentSongUrl != null && _currentSongUrl!.isNotEmpty) {
           await _audio.stop(); await _audio.setUrl(_currentSongUrl!); await _audio.play();
         }
         await _cam!.startVideoRecording(); _startTimer();
@@ -201,7 +201,6 @@ class _CameraPageState extends State<CameraPage> {
     try { final f = await _cam!.takePicture(); if (mounted) setState(() => _file = f); } catch (_) {}
   }
 
-  // iTunes LIVE - Instagram jaisa
   Future<List<Map<String, dynamic>>> _getSongs(String search) async {
     String q = search.isEmpty ? "arijit singh hindi trending" : search;
     try {
@@ -221,11 +220,12 @@ class _CameraPageState extends State<CameraPage> {
       await _vCtrl?.dispose();
       _vCtrl = VideoPlayerController.file(File(_file!.path));
       await _vCtrl!.initialize(); await _vCtrl!.setLooping(true);
-      if (_song != "No Song") {
+      if (_song != "No Song" && _currentSongUrl != null && _currentSongUrl!.isNotEmpty) {
         await _vCtrl!.setVolume(0); await _vCtrl!.play();
-        if (_currentSongUrl != null) { await _audio.stop(); await _audio.setUrl(_currentSongUrl!); await _audio.play(); }
+        await _audio.stop(); await _audio.setUrl(_currentSongUrl!); await _audio.play();
       } else {
         await _vCtrl!.setVolume(1); await _vCtrl!.play();
+        await _audio.stop();
       }
       if (mounted) setState(() {});
     } catch (_) {}
@@ -235,7 +235,12 @@ class _CameraPageState extends State<CameraPage> {
     if (await Permission.photos.request() != PermissionStatus.granted) await Permission.storage.request();
     final p = ImagePicker();
     XFile? f = _mode != "Story" ? await p.pickVideo(source: ImageSource.gallery, maxDuration: Duration(minutes: _mode == "Video" ? 90 : 15)) : await p.pickImage(source: ImageSource.gallery);
-    if (f != null) { if (mounted) setState(() => _file = f); if (f.path.endsWith(".mp4")) await _preview(); }
+    if (f != null) {
+      // ✅ FIX - Gallery se naya Video liya to purana Song hata do, warna purana gaana chipka rahega
+      if (mounted) setState(() { _file = f; _song = "No Song"; _currentSongUrl = null; });
+      await _audio.stop();
+      if (f.path.endsWith(".mp4")) await _preview();
+    }
   }
 
   void _pickSong() {
@@ -252,14 +257,27 @@ class _CameraPageState extends State<CameraPage> {
               var songs = snap.data ?? [];
               if (songs.isEmpty) return const Center(child: Text("Koi gaana nahi mila", style: TextStyle(color: Colors.white54)));
               return ListView.builder(controller: scroll, itemCount: songs.length, itemBuilder: (_, i) {
-                var s = songs[i]; String name = s['name'].toString(); String url = s['previewUrl'].toString();
+                var s = songs[i]; String name = s['name'].toString(); String url = (s['previewUrl'] ?? "").toString();
                 bool selected = _song == name;
                 return ListTile(
                   leading: s['image'].toString().isNotEmpty ? CircleAvatar(backgroundImage: NetworkImage(s['image'].toString())) : const CircleAvatar(child: Icon(Icons.music_note)),
                   title: Text(name, style: TextStyle(color: selected ? Colors.pink : Colors.white, fontSize: 14)),
                   subtitle: Text(s['artist'].toString(), style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                  trailing: IconButton(icon: const Icon(Icons.play_circle, color: Colors.white70), onPressed: () async { if (url.isEmpty) return; await _audio.stop(); try { await _audio.setUrl(url); await _audio.play(); } catch (_) {} }),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(icon: const Icon(Icons.play_circle, color: Colors.white70), onPressed: () async { if (url.isEmpty) return; await _audio.stop(); try { await _audio.setUrl(url); await _audio.play(); } catch (_) {} }),
+                    if (selected) IconButton(icon: const Icon(Icons.clear, color: Colors.red), onPressed: () async {
+                      if (mounted) setState(() { _song = "No Song"; _currentSongUrl = null; });
+                      await _audio.stop();
+                      Navigator.pop(context);
+                      if (_vCtrl != null) { await _vCtrl!.setVolume(1); }
+                    }),
+                  ]),
+                  // ✅ FIX 2 - Song select pe URL khali ho to select hi mat karo
                   onTap: () async {
+                    if (url.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Is gaane ka preview nahi mila, dusra gaana try karo")));
+                      return;
+                    }
                     if (mounted) setState(() { _song = name; _currentSongUrl = url; });
                     Navigator.pop(context); await _audio.stop();
                     try { await _audio.setUrl(url); await _audio.play(); if (_vCtrl != null) await _vCtrl!.setVolume(0); } catch (_) {}
@@ -273,12 +291,15 @@ class _CameraPageState extends State<CameraPage> {
     });
   }
 
-  // Instagram jaisa - Koi mix nahi, video + gaana alag se jayega
+  // ✅ FIX 3 - Upload pe sahi songUrl jayega, khali " " nahi jayega
   Future<void> _goToUpload() async {
     await _audio.stop(); _timer?.cancel();
     try { await _vCtrl?.pause(); } catch (_) {}
     if (_file == null) return;
-    if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => UploadPage(prefile: File(_file!.path), isVideo: _mode != "Story", isLong: _mode == "Video", songName: _song, songUrl: _currentSongUrl ?? "")));
+    // Agar No Song hai to songUrl khali bhejo, warna Firestore me " " save hoga aur Home pe gaana kabhi nahi bajega
+    String finalSongUrl = (_song == "No Song") ? "" : (_currentSongUrl ?? "");
+    String finalSongName = (_song == "No Song") ? "No Song" : _song;
+    if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => UploadPage(prefile: File(_file!.path), isVideo: _mode != "Story", isLong: _mode == "Video", songName: finalSongName, songUrl: finalSongUrl)));
   }
 
   Widget _btn(IconData icon, String label, VoidCallback onTap) {
