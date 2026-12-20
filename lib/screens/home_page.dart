@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import '../global.dart';
 import 'reel_page.dart';
+import 'main_screen.dart';
 
 // Ek hi Video chalega - jo Screen me hai, uski ID yaha hogi
 ValueNotifier<String?> currentPlayingId = ValueNotifier<String?>(null);
@@ -57,13 +58,10 @@ class HomePage extends StatelessWidget {
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     var data = docs[i].data() as Map<String, dynamic>;
-                    // ✅ FIX - videoUrl PEHLE, mediaUrl baad me
                     String videoUrl = (data['videoUrl'] ?? data['mediaUrl'] ?? '').toString().trim();
                     String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
                     String thumbUrl = (data['thumbnail'] ?? data['imageUrl'] ?? mediaUrl).toString().trim();
-                    // Purane Post me thumbnail me Video ka URL hai to usko Photo mat samjho
                     if (thumbUrl.toLowerCase().contains('.mp4')) thumbUrl = "";
-                    // ✅ Photo ko Video mat samjho
                     bool isVideo = data['isVideo'] == true;
                     if (!isVideo && videoUrl.toLowerCase().contains('.mp4')) isVideo = true;
                     if (isVideo && videoUrl.isEmpty) isVideo = false;
@@ -136,7 +134,8 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   void initState() {
     super.initState();
     _songPlayer.setLoopMode(LoopMode.one);
-    pauseReelsNotifier.addListener(_handleGlobalPause);
+    // ✅ FIX - Home ab apna alag Switch sunega - pauseHomeNotifier
+    pauseHomeNotifier.addListener(_handleGlobalPause);
     currentPlayingId.addListener(_handleCurrentChange);
   }
 
@@ -146,15 +145,15 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       if (_controller!.value.isPlaying) _controller!.pause();
       _songPlayer.pause();
     } else {
-      if (!_controller!.value.isPlaying && _isVisible && !pauseReelsNotifier.value) {
+      if (!_controller!.value.isPlaying && _isVisible && !pauseHomeNotifier.value) {
         _playWithSong();
       }
     }
   }
 
-  // ✅ FIX - Home ka asli fix - Song hai to Video Mute + Song bajao, nahi to Video ka Sound bajao
   Future<void> _playWithSong() async {
     if (_controller == null || !mounted) return;
+    if (pauseHomeNotifier.value) return; // ✅ Tab badal gaya to mat bajao
     try {
       if (_hasSong) {
         await _controller!.setVolume(0);
@@ -192,12 +191,11 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       final controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
       await controller.initialize();
       await controller.setLooping(true);
-      // Pehle se Volume sahi kar do
       await controller.setVolume(_hasSong ? 0 : 1.0);
       if (!mounted) { controller.dispose(); return; }
       _controller = controller;
       setState(() { _initialized = true; _isInitializing = false; });
-      if (_isVisible && currentPlayingId.value == widget.docId && !pauseReelsNotifier.value) {
+      if (_isVisible && currentPlayingId.value == widget.docId && !pauseHomeNotifier.value) {
         _playWithSong();
       }
     } catch (e) {
@@ -208,7 +206,7 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
 
   void _handleGlobalPause() {
     if (!_initialized || _controller == null) return;
-    if (pauseReelsNotifier.value) {
+    if (pauseHomeNotifier.value) {
       _pauseAll();
     } else if (_isVisible && currentPlayingId.value == widget.docId) {
       _playWithSong();
@@ -223,7 +221,7 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       currentPlayingId.value = widget.docId;
       if (!_initialized && !_isError) {
         _initVideo();
-      } else if (_initialized && !pauseReelsNotifier.value) {
+      } else if (_initialized && !pauseHomeNotifier.value) {
         _playWithSong();
       }
     } else {
@@ -235,7 +233,7 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   @override
   void dispose() {
     if (currentPlayingId.value == widget.docId) currentPlayingId.value = null;
-    pauseReelsNotifier.removeListener(_handleGlobalPause);
+    pauseHomeNotifier.removeListener(_handleGlobalPause);
     currentPlayingId.removeListener(_handleCurrentChange);
     _controller?.dispose();
     _songPlayer.dispose();
@@ -249,11 +247,15 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       onVisibilityChanged: _onVisibilityChanged,
       child: InkWell(
         onTap: () {
+          // ✅ FIX - Home se Reel khola to Home band + Reel bajega
           _pauseAll();
-          pauseReelsNotifier.value = true;
+          pauseHomeNotifier.value = true;
+          pauseReelsNotifier.value = false;
           currentPlayingId.value = null;
           Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(myReels: widget.docs, initialIndex: widget.index))).then((_) {
-            pauseReelsNotifier.value = false;
+            // ✅ Wapas Home aaye to Reel band + Home bajega
+            pauseReelsNotifier.value = true;
+            pauseHomeNotifier.value = false;
             if (_isVisible) currentPlayingId.value = widget.docId;
           });
         },
@@ -266,7 +268,6 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
               : _initialized
                   ? Stack(children: [
                       AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!)),
-                      // Song chal raha hai to upar dikhega
                       if (_hasSong) const Positioned(top: 10, right: 10, child: Row(children: [Icon(Icons.music_note, color: Colors.white, size: 14), SizedBox(width: 4), Text("Song 🎵", style: TextStyle(color: Colors.white, fontSize: 11))])),
                     ])
                   : Stack(alignment: Alignment.center, children: [
