@@ -6,9 +6,12 @@ import 'widgets/login_dialog.dart';
 ValueNotifier<double> globalUploadProgress = ValueNotifier(0);
 ValueNotifier<bool> isUploadingGlobal = ValueNotifier(false);
 
-// Reel ko rokne ke liye - HomePage ka video pause karne ke liye
-// Ye line nahi thi isliye build fail ho raha tha
+// Reel ko rokne ke liye
 ValueNotifier<bool> pauseReelsNotifier = ValueNotifier(false);
+
+// ✅ FIX - Ye line missing thi, isliye HomePage me Error aa raha tha
+// Home ka Video rokne ke liye alag Switch - taaki Reel ka gaana Home pe na baje aur Home ka gaana Reel pe na baje
+ValueNotifier<bool> pauseHomeNotifier = ValueNotifier(false);
 
 bool get isLoggedIn => FirebaseAuth.instance.currentUser != null;
 
