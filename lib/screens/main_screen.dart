@@ -10,9 +10,9 @@ import '../widgets/create_sheet.dart';
 import 'search_page.dart';
 import 'notification_page.dart';
 
-// ✅ FIX - Ab 2 alag Switch hai, taaki ek ka gaana dusre pe na baje
-ValueNotifier<bool> pauseReelsNotifier = ValueNotifier(false); // Sirf ReelPage ke liye
-ValueNotifier<bool> pauseHomeNotifier = ValueNotifier(false); // Sirf HomePage ke liye
+// ✅ FIX - pauseReelsNotifier aur pauseHomeNotifier yaha se HATA DIYE
+// Ye dono ab sirf global.dart me hain, yaha se bas use honge
+// Warna "imported from both" wala Error aata rahega
 
 class MainScreen extends StatefulWidget {
   @override
@@ -70,7 +70,7 @@ class _MainScreenState extends State<MainScreen> {
   Future<bool> _onWillPop() async {
     if (_index != 0) {
       setState(() => _index = 0);
-      _updatePauseNotifiers(); // Home pe aaye to Home bajega, Reel band
+      _updatePauseNotifiers();
       return false;
     }
     if (_lastBackPress == null || DateTime.now().difference(_lastBackPress!) > const Duration(seconds: 2)) {
