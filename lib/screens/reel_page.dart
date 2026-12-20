@@ -4,8 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:share_plus/share_plus.dart';
-import 'main_screen.dart';
+import '../global.dart';
 import 'login_page.dart';
+// ✅ FIX - import 'main_screen.dart'; HATA DIYA - Circular Import de raha tha
+// pauseReelsNotifier ab global.dart se aayega
 
 class ReelPage extends StatefulWidget {
   final int initialIndex;
@@ -28,24 +30,19 @@ class _ReelPageState extends State<ReelPage> {
     super.dispose();
   }
 
-  // ✅ FIX 1 - Sirf Video wale Post hi Reel me aayenge, Photo wale nahi
   List<DocumentSnapshot> _onlyVideos(List<DocumentSnapshot> docs) {
     Map<String, DocumentSnapshot> uniqueByUrl = {};
     for (var doc in docs) {
       var d = doc.data() as Map<String, dynamic>?;
       if (d == null) continue;
-      // Photo hai to skip karo - warna Photo ko Video samajh ke black screen aayega
       bool isVideo = d['isVideo'] == true;
       String type = (d['type'] ?? "").toString();
       if (!isVideo && type == 'post') continue;
       if (!isVideo && type.isNotEmpty && type != 'reel' && type != 'video') continue;
-      // ✅ videoUrl ko PEHLE pakdo, mediaUrl ko baad me - yahi main galti thi
       String url = (d['videoUrl'] ?? d['mediaUrl'] ?? '').toString().trim();
       if (url.isEmpty || !url.startsWith('http')) continue;
-      // Photo ka URL Video me aa gaya to skip karo - .jpg / .png / .webp Video nahi hai
       String low = url.toLowerCase();
       if (low.contains('.jpg') || low.contains('.jpeg') || low.contains('.png') || low.contains('.webp')) {
-        // Cloudinary image upload wale URL ko skip karo
         if (low.contains('/image/upload/')) continue;
       }
       if (!uniqueByUrl.containsKey(url)) uniqueByUrl[url] = doc;
@@ -130,10 +127,8 @@ class _ReelItemState extends State<ReelItem> {
   }
 
   Future<void> _initVideo() async {
-    // ✅ videoUrl pehle, mediaUrl baad me
     String url = _videoUrl;
     if (url.isEmpty || !url.startsWith('http') || _isInit) return;
-    // Photo ka URL aaya to Video mat banao
     if (url.toLowerCase().contains('/image/upload/')) {
       if (mounted) setState(() => _isError = true);
       return;
@@ -155,7 +150,6 @@ class _ReelItemState extends State<ReelItem> {
   Future<void> _playReel(String songUrlRaw) async {
     if (_videoController == null || !mounted) return;
     if (pauseReelsNotifier.value || !widget.isActive || _pausedByPopup) return;
-    // ✅ FIX 2 - " " (space) ko bhi khali samjho - warna Video mute ho jayega aur Song bajega hi nahi
     String songUrl = songUrlRaw.trim();
     if (!_videoController!.value.isPlaying) await _videoController!.play();
     if (songUrl.isNotEmpty) {
@@ -264,24 +258,110 @@ class _ReelItemState extends State<ReelItem> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("$otherName ko reel bhej di ✅"), backgroundColor: Colors.green));
   }
 
-  void _showYuopniShareSheet() {
+  // ✅ FIX - .whenComplete hata diya, await laga diya - dot-shorthands Error khatam
+  Future<void> _showYuopniShareSheet() async {
     if (!_requireLogin()) return;
     _pauseForPopup();
     String? myUid = FirebaseAuth.instance.currentUser?.uid;
-    showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1E1E1E), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (_) => Container(height: 450, padding: const EdgeInsets.all(12), child: Column(children: [Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10))), const SizedBox(height: 12), const Text("Yuopni pe Share karo", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)), const SizedBox(height: 12), Expanded(child: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('chats').where('participants', arrayContains: myUid).snapshots(), builder: (c, snap) { if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: Colors.pink)); if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text("Koi chat nahi hai", style: TextStyle(color: Colors.white54))); var docs = snap.data!.docs; return ListView.builder(itemCount: docs.length, itemBuilder: (_, i) { var d = docs[i].data() as Map<String, dynamic>; List parts = d['participants'] ?? []; if (parts.length < 2) return const SizedBox(); String otherUid = parts[0] == myUid ? parts[1] : parts[0]; String otherName = (d['userNames']?[otherUid] ?? "User").toString(); String otherPhoto = (d['userPhotos']?[otherUid] ?? "").toString(); return ListTile(leading: CircleAvatar(radius: 22, backgroundImage: otherPhoto.isNotEmpty ? NetworkImage(otherPhoto) : null), title: Text(otherName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), trailing: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.pink, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), onPressed: () async { Navigator.pop(context); await _sendReelToChat(docs[i].id, otherName); }, child: const Text("Send"))); }); }))]))).whenComplete(() => _resumeAfterPopup());
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) {
+        return Container(
+          height: 450,
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            children: [
+              Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10))),
+              const SizedBox(height: 12),
+              const Text("Yuopni pe Share karo", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+              const SizedBox(height: 12),
+              Expanded(
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance.collection('chats').where('participants', arrayContains: myUid).snapshots(),
+                  builder: (c, snap) {
+                    if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: Colors.pink));
+                    if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text("Koi chat nahi hai", style: TextStyle(color: Colors.white54)));
+                    var docs = snap.data!.docs;
+                    return ListView.builder(
+                      itemCount: docs.length,
+                      itemBuilder: (_, i) {
+                        var d = docs[i].data() as Map<String, dynamic>;
+                        List parts = d['participants'] ?? [];
+                        if (parts.length < 2) return const SizedBox();
+                        String otherUid = parts[0] == myUid ? parts[1] : parts[0];
+                        String otherName = (d['userNames']?[otherUid] ?? "User").toString();
+                        String otherPhoto = (d['userPhotos']?[otherUid] ?? "").toString();
+                        return ListTile(
+                          leading: CircleAvatar(radius: 22, backgroundImage: otherPhoto.isNotEmpty ? NetworkImage(otherPhoto) : null),
+                          title: Text(otherName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                          trailing: ElevatedButton(
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.pink, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+                            onPressed: () async { Navigator.pop(context); await _sendReelToChat(docs[i].id, otherName); },
+                            child: const Text("Send"),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    _resumeAfterPopup();
   }
 
-  void _onShare() {
+  // ✅ FIX - .whenComplete hata diya, await laga diya
+  Future<void> _onShare() async {
     if (!_requireLogin()) return;
     _pauseForPopup();
     final String videoLink = "https://yuopni-1c5e9.web.app/video?id=${widget.docId}";
-    showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1A1A1A), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10))), const SizedBox(height: 15), ListTile(leading: const CircleAvatar(backgroundColor: Colors.orange, child: Icon(Icons.message, color: Colors.white)), title: const Text("Yuopni Message me bhejo", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), onTap: () { Navigator.pop(context); _showYuopniShareSheet(); }), ListTile(leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.share, color: Colors.white)), title: const Text("WhatsApp pe bhejo", style: TextStyle(color: Colors.white)), subtitle: Text(videoLink, style: const TextStyle(color: Colors.white54, fontSize: 12)), onTap: () { Navigator.pop(context); Share.share("Yuopni pe ye Reel dekho 🔥 $videoLink"); }), const SizedBox(height: 10)]))).whenComplete(() => _resumeAfterPopup());
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1A1A1A),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) {
+        return Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10))),
+              const SizedBox(height: 15),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Colors.orange, child: Icon(Icons.message, color: Colors.white)),
+                title: const Text("Yuopni Message me bhejo", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                onTap: () { Navigator.pop(context); _showYuopniShareSheet(); },
+              ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.share, color: Colors.white)),
+                title: const Text("WhatsApp pe bhejo", style: TextStyle(color: Colors.white)),
+                subtitle: Text(videoLink, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                onTap: () { Navigator.pop(context); Share.share("Yuopni pe ye Reel dekho 🔥 $videoLink"); },
+              ),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+    _resumeAfterPopup();
   }
 
-  void _openComment() {
+  // ✅ FIX - .whenComplete hata diya, await laga diya
+  Future<void> _openComment() async {
     if (!_requireLogin()) return;
     _pauseForPopup();
-    showModalBottomSheet(context: context, backgroundColor: Colors.grey[900], builder: (_) => CommentSheet(reelId: widget.docId)).whenComplete(() => _resumeAfterPopup());
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.grey[900],
+      builder: (_) => CommentSheet(reelId: widget.docId),
+    );
+    _resumeAfterPopup();
   }
 
   @override Widget build(BuildContext context) {
@@ -301,7 +381,6 @@ class _ReelItemState extends State<ReelItem> {
                     } else {
                       if (!pauseReelsNotifier.value && !_pausedByPopup) {
                         await _videoController!.play();
-                        // ✅ Song hai to Song bajao, nahi to SongPlayer ko mat chalao
                         if (_songUrl.isNotEmpty) await _songPlayer.play();
                       }
                     }
