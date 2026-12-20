@@ -6,7 +6,8 @@ import 'package:just_audio/just_audio.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import '../global.dart';
 import 'reel_page.dart';
-import 'main_screen.dart';
+// ✅ FIX - import 'main_screen.dart'; HATA DIYA - yahi Circular Import Error de raha tha
+// pauseHomeNotifier / pauseReelsNotifier dono ab global.dart se aayenge
 
 // Ek hi Video chalega - jo Screen me hai, uski ID yaha hogi
 ValueNotifier<String?> currentPlayingId = ValueNotifier<String?>(null);
@@ -134,7 +135,6 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
   void initState() {
     super.initState();
     _songPlayer.setLoopMode(LoopMode.one);
-    // ✅ FIX - Home ab apna alag Switch sunega - pauseHomeNotifier
     pauseHomeNotifier.addListener(_handleGlobalPause);
     currentPlayingId.addListener(_handleCurrentChange);
   }
@@ -153,7 +153,7 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
 
   Future<void> _playWithSong() async {
     if (_controller == null || !mounted) return;
-    if (pauseHomeNotifier.value) return; // ✅ Tab badal gaya to mat bajao
+    if (pauseHomeNotifier.value) return;
     try {
       if (_hasSong) {
         await _controller!.setVolume(0);
@@ -247,13 +247,11 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
       onVisibilityChanged: _onVisibilityChanged,
       child: InkWell(
         onTap: () {
-          // ✅ FIX - Home se Reel khola to Home band + Reel bajega
           _pauseAll();
           pauseHomeNotifier.value = true;
           pauseReelsNotifier.value = false;
           currentPlayingId.value = null;
           Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(myReels: widget.docs, initialIndex: widget.index))).then((_) {
-            // ✅ Wapas Home aaye to Reel band + Home bajega
             pauseReelsNotifier.value = true;
             pauseHomeNotifier.value = false;
             if (_isVisible) currentPlayingId.value = widget.docId;
