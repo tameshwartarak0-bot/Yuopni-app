@@ -13,8 +13,9 @@ import 'package:http/http.dart' as http;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'upload_page.dart';
-// ignore: unused_import
-import 'main_screen.dart';
+import '../global.dart';
+// ✅ FIX - import 'main_screen.dart'; HATA DIYA
+// pauseReelsNotifier + pauseHomeNotifier ab global.dart se aayenge
 
 class CameraPage extends StatefulWidget {
   const CameraPage({super.key});
@@ -49,14 +50,12 @@ class _CameraPageState extends State<CameraPage> {
   late final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: true, enableLandmarks: true, enableClassification: true, performanceMode: FaceDetectorMode.fast));
   List<Face> _faces = [];
   bool _isDetecting = false;
-  // ✅ FIX 1 - AI Mode ka Switch ab hai - pehle tha hi nahi
   bool _aiEnabled = true;
   String _selectedSticker = "None";
   double _beautyLevel = 0.7;
   Size? _imageSize;
   final List<String> _stickers = ["None", "Glasses", "Dog", "Crown", "Heart", "Sparkle", "Angel"];
 
-  // ✅ FIX 2 - Pehle sirf GLASSES likha aata tha, ab Emoji aayega - dikhega to sahi
   String _stickerEmoji(String n) {
     if (n == "Glasses") return "😎";
     if (n == "Dog") return "🐶";
@@ -76,7 +75,6 @@ class _CameraPageState extends State<CameraPage> {
   Future<void> _startFaceDetection() async {
     if (!_aiEnabled) return;
     if (_cam == null || !_cam!.value.isInitialized) return;
-    // Pehle se Stream chal raha ho to dobara mat chalao
     try { await _cam!.stopImageStream(); } catch (_) {}
     try {
       await _cam!.startImageStream((CameraImage image) async {
@@ -99,7 +97,6 @@ class _CameraPageState extends State<CameraPage> {
     if (mounted) setState(() => _faces = []);
   }
 
-  // ✅ FIX 3 - Format null aane pe bhi yuv420 maan lo, warna FaceDetector ko null milta tha aur Chehra kabhi nahi milta tha
   InputImage? _inputImageFromCamera(CameraImage image) {
     try {
       final BytesBuilder builder = BytesBuilder();
@@ -110,7 +107,6 @@ class _CameraPageState extends State<CameraPage> {
       if (camera.sensorOrientation == 90) rotation = InputImageRotation.rotation90deg;
       if (camera.sensorOrientation == 180) rotation = InputImageRotation.rotation180deg;
       if (camera.sensorOrientation == 270) rotation = InputImageRotation.rotation270deg;
-      // Pehle format null aata tha to return null ho jata tha - ab yuv420 default kar diya
       final format = InputImageFormatValue.fromRawValue(image.format.raw) ?? InputImageFormat.yuv420;
       return InputImage.fromBytes(bytes: bytes, metadata: InputImageMetadata(size: Size(image.width.toDouble(), image.height.toDouble()), rotation: rotation, format: format, bytesPerRow: image.planes[0].bytesPerRow));
     } catch (_) { return null; }
@@ -125,7 +121,6 @@ class _CameraPageState extends State<CameraPage> {
     }
   }
 
-  // ✅ FIX 4 - Sticker ab Screen ke hisaab se sahi jagah chipkega - pehle 720/1280 pakad ke galat jagah chipakta tha
   List<Widget> _buildStickers(Size screen) {
     if (!_aiEnabled || _selectedSticker == "None" || _faces.isEmpty || _imageSize == null) return [];
     List<Widget> out = [];
@@ -137,13 +132,10 @@ class _CameraPageState extends State<CameraPage> {
       double top = r.top * sy;
       double w = r.width * sx;
       double h = r.height * sy;
-      // Front Camera hai to mirror karo - warna Sticker ulta chipakta tha
       bool isFront = _cameras.isNotEmpty && _cameras[_selectedCam].lensDirection == CameraLensDirection.front;
       if (isFront) left = screen.width - left - w;
-
       String emoji = _stickerEmoji(_selectedSticker);
       if (emoji.isEmpty) continue;
-
       double eTop = top - h * 0.45;
       double eLeft = left + w * 0.1;
       double eW = w * 0.8;
@@ -152,7 +144,6 @@ class _CameraPageState extends State<CameraPage> {
       if (_selectedSticker == "Heart") { eTop = top - h * 0.2; eLeft = left + w * 0.65; eW = w * 0.4; fontSize = w * 0.4; }
       if (_selectedSticker == "Crown") { eTop = top - h * 0.5; eLeft = left + w * 0.1; eW = w * 0.8; }
       if (_selectedSticker == "Dog") { eTop = top - h * 0.45; eLeft = left - w * 0.05; eW = w * 1.1; }
-
       out.add(Positioned(left: eLeft, top: eTop, width: eW, child: Center(child: Text(emoji, style: TextStyle(fontSize: fontSize)))));
     }
     return out;
@@ -187,7 +178,6 @@ class _CameraPageState extends State<CameraPage> {
       if (await Permission.microphone.request() != PermissionStatus.granted) return;
       _cameras = await availableCameras();
       if (_cameras.isEmpty) return;
-      // ✅ Front Camera pehle dhoondho - Snapchat jaisa, Sticker ke liye Front hi chahiye
       int frontIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
       if (frontIdx != -1) _selectedCam = frontIdx;
       _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
@@ -360,7 +350,6 @@ class _CameraPageState extends State<CameraPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text("Create $_mode"), leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () { _audio.stop(); try { pauseReelsNotifier.value = false; pauseHomeNotifier.value = false; } catch (_) {} Navigator.pop(context); }), actions: [
-        // ✅ AI ON / OFF Button - ab dikhega
         TextButton.icon(onPressed: _toggleAi, icon: Icon(_aiEnabled ? Icons.smart_toy : Icons.smart_toy_outlined, color: _aiEnabled ? Colors.green : Colors.white54, size: 18), label: Text(_aiEnabled ? "AI ON" : "AI OFF", style: TextStyle(color: _aiEnabled ? Colors.green : Colors.white54, fontSize: 11, fontWeight: FontWeight.bold))),
         IconButton(icon: const Icon(Icons.cameraswitch, color: Colors.white), onPressed: _switchCamera),
         if (_song != "No Song") Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 8), constraints: const BoxConstraints(maxWidth: 100), child: Text(_song, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.pink, fontSize: 11)))),
@@ -369,7 +358,6 @@ class _CameraPageState extends State<CameraPage> {
       body: Stack(children: [
         Positioned.fill(child: _init && _cam != null ? ColorFiltered(colorFilter: _autoBeautyFilter, child: CameraPreview(_cam!)) : const Center(child: CircularProgressIndicator(color: Colors.white))),
         ..._buildStickers(MediaQuery.of(context).size),
-        // ✅ AI Status - Chehra mila ya nahi, upar se hi pata chal jayega
         if (_aiEnabled && _selectedSticker != "None" && _faces.isEmpty)
           Positioned(top: 70, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Text("Chehra Camera ke saamne lao - AI dhoondh raha hai...", style: TextStyle(color: Colors.white, fontSize: 12))))),
         if (_aiEnabled && _selectedSticker != "None" && _faces.isNotEmpty)
