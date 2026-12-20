@@ -28,13 +28,26 @@ class _ReelPageState extends State<ReelPage> {
     super.dispose();
   }
 
+  // ✅ FIX 1 - Sirf Video wale Post hi Reel me aayenge, Photo wale nahi
   List<DocumentSnapshot> _onlyVideos(List<DocumentSnapshot> docs) {
     Map<String, DocumentSnapshot> uniqueByUrl = {};
     for (var doc in docs) {
       var d = doc.data() as Map<String, dynamic>?;
       if (d == null) continue;
+      // Photo hai to skip karo - warna Photo ko Video samajh ke black screen aayega
+      bool isVideo = d['isVideo'] == true;
+      String type = (d['type'] ?? "").toString();
+      if (!isVideo && type == 'post') continue;
+      if (!isVideo && type.isNotEmpty && type != 'reel' && type != 'video') continue;
+      // ✅ videoUrl ko PEHLE pakdo, mediaUrl ko baad me - yahi main galti thi
       String url = (d['videoUrl'] ?? d['mediaUrl'] ?? '').toString().trim();
       if (url.isEmpty || !url.startsWith('http')) continue;
+      // Photo ka URL Video me aa gaya to skip karo - .jpg / .png / .webp Video nahi hai
+      String low = url.toLowerCase();
+      if (low.contains('.jpg') || low.contains('.jpeg') || low.contains('.png') || low.contains('.webp')) {
+        // Cloudinary image upload wale URL ko skip karo
+        if (low.contains('/image/upload/')) continue;
+      }
       if (!uniqueByUrl.containsKey(url)) uniqueByUrl[url] = doc;
     }
     return uniqueByUrl.values.toList();
@@ -103,18 +116,28 @@ class _ReelItemState extends State<ReelItem> {
   bool _pausedByPopup = false;
   String _currentSongUrl = "";
 
+  String get _videoUrl => (widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim();
+  String get _songUrl => (widget.data['songUrl'] ?? '').toString().trim();
+
   @override void initState() {
     super.initState();
     _likeCount = (widget.data['likes'] as List?)?.length ?? 0;
     var uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid != null) _liked = (widget.data['likes'] as List?)?.contains(uid) ?? false;
+    _songPlayer.setLoopMode(LoopMode.one);
     if (widget.isActive) _initVideo();
     pauseReelsNotifier.addListener(_handleGlobalPause);
   }
 
   Future<void> _initVideo() async {
-    String url = (widget.data['mediaUrl'] ?? widget.data['videoUrl'] ?? '').toString().trim();
+    // ✅ videoUrl pehle, mediaUrl baad me
+    String url = _videoUrl;
     if (url.isEmpty || !url.startsWith('http') || _isInit) return;
+    // Photo ka URL aaya to Video mat banao
+    if (url.toLowerCase().contains('/image/upload/')) {
+      if (mounted) setState(() => _isError = true);
+      return;
+    }
     try {
       _videoController = VideoPlayerController.networkUrl(Uri.parse(url));
       await _videoController!.initialize();
@@ -122,22 +145,24 @@ class _ReelItemState extends State<ReelItem> {
       if (!mounted) return;
       setState(() => _isInit = true);
       if (widget.isActive && !pauseReelsNotifier.value && !_pausedByPopup) {
-        _playReel((widget.data['songUrl'] ?? '').toString());
+        _playReel(_songUrl);
       }
     } catch (e) {
       if (mounted) setState(() => _isError = true);
     }
   }
 
-  Future<void> _playReel(String songUrl) async {
+  Future<void> _playReel(String songUrlRaw) async {
     if (_videoController == null || !mounted) return;
     if (pauseReelsNotifier.value || !widget.isActive || _pausedByPopup) return;
-    if (!_videoController!.value.isPlaying) _videoController!.play();
+    // ✅ FIX 2 - " " (space) ko bhi khali samjho - warna Video mute ho jayega aur Song bajega hi nahi
+    String songUrl = songUrlRaw.trim();
+    if (!_videoController!.value.isPlaying) await _videoController!.play();
     if (songUrl.isNotEmpty) {
-      _videoController!.setVolume(0);
+      await _videoController!.setVolume(0);
       _playSong(songUrl);
     } else {
-      _videoController!.setVolume(1.0);
+      await _videoController!.setVolume(1.0);
       _currentSongUrl = "";
       try { await _songPlayer.stop(); } catch (_) {}
     }
@@ -165,7 +190,7 @@ class _ReelItemState extends State<ReelItem> {
       _videoController!.pause();
       _songPlayer.pause();
     } else if (!_pausedByPopup) {
-      _playReel((widget.data['songUrl'] ?? '').toString());
+      _playReel(_songUrl);
     }
   }
 
@@ -176,7 +201,7 @@ class _ReelItemState extends State<ReelItem> {
         if (_videoController == null) {
           _initVideo();
         } else if (!pauseReelsNotifier.value && !_pausedByPopup) {
-          _playReel((widget.data['songUrl'] ?? '').toString());
+          _playReel(_songUrl);
         }
       } else {
         _videoController?.pause();
@@ -216,15 +241,14 @@ class _ReelItemState extends State<ReelItem> {
   void _resumeAfterPopup() {
     _pausedByPopup = false;
     if (widget.isActive && !pauseReelsNotifier.value && mounted) {
-      _playReel((widget.data['songUrl'] ?? '').toString());
+      _playReel(_songUrl);
     }
   }
 
-  // FIX - Ab gaana bhi Chat me jayega
   Future<void> _sendReelToChat(String chatId, String otherName) async {
     if (!_requireLogin()) return;
     String? myUid = FirebaseAuth.instance.currentUser?.uid;
-    String videoUrl = (widget.data['mediaUrl'] ?? widget.data['videoUrl'] ?? '').toString();
+    String videoUrl = _videoUrl;
     await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
       'sender': myUid,
       'type': 'reel',
@@ -251,7 +275,7 @@ class _ReelItemState extends State<ReelItem> {
     if (!_requireLogin()) return;
     _pauseForPopup();
     final String videoLink = "https://yuopni-1c5e9.web.app/video?id=${widget.docId}";
-    showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1A1A1A), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10))), const SizedBox(height: 15), ListTile(leading: const CircleAvatar(backgroundColor: Colors.orange, child: Icon(Icons.message, color: Colors.white)), title: const Text("Yuopni Message me bhejo", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), onTap: () { Navigator.pop(context); _showYuopniShareSheet(); }), ListTile(leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.share, color: Colors.white)), title: const Text("WhatsApp pe bhejo", style: TextStyle(color: Colors.white)), subtitle: Text(videoLink, style: const TextStyle(color: Colors.white54, fontSize: 12)), onTap: () { Navigator.pop(context); Share.share("Yuopni pe ye Reel dekho 🔥 $videoLink"); }), const SizedBox(height: 10)]))).whenComplete(() => _resumeAfterPopup());
+    showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1A1A1A), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10))), const SizedBox(height: 15), ListTile(leading: const CircleAvatar(backgroundColor: Colors.orange, child: Icon(Icons.message, color: Colors.white)), title: const Text("Yuopni Message me bhejo", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), onTap: () { Navigator.pop(context); _showYuopniShareSheet(); }), ListTile(leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.share, color: Colors.white)), title: const Text("WhatsApp pe bhejo", style: TextStyle(color: Colors.white)), subtitle: Text(videoLink, style: const TextStyle(color: Colors.white54, fontSize: 12)), onTap: () { Navigator.pop(context); Share.share("Yuopni pe ye Reel dekho 🔥 $videoLink"); }), const SizedBox(height: 10)]))).whenComplete(() => _resumeAfterPopup());
   }
 
   void _openComment() {
@@ -271,12 +295,14 @@ class _ReelItemState extends State<ReelItem> {
           ? const Center(child: Icon(Icons.broken_image, color: Colors.white24, size: 40))
           : _isInit && _videoController != null
               ? GestureDetector(
-                  onTap: () {
+                  onTap: () async {
                     if (_videoController!.value.isPlaying) {
-                      _videoController!.pause(); _songPlayer.pause();
+                      await _videoController!.pause(); await _songPlayer.pause();
                     } else {
                       if (!pauseReelsNotifier.value && !_pausedByPopup) {
-                        _videoController!.play(); _songPlayer.play();
+                        await _videoController!.play();
+                        // ✅ Song hai to Song bajao, nahi to SongPlayer ko mat chalao
+                        if (_songUrl.isNotEmpty) await _songPlayer.play();
                       }
                     }
                   },
@@ -299,7 +325,7 @@ class _ReelItemState extends State<ReelItem> {
             Row(children: [CircleAvatar(radius: 16, backgroundImage: photo.isNotEmpty && photo.startsWith('http') ? NetworkImage(photo) : null), const SizedBox(width: 8), Text("@$displayName", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
             const SizedBox(height: 8),
             if (caption.isNotEmpty) Text(caption, maxLines: 2, style: const TextStyle(color: Colors.white)),
-            Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 14), const SizedBox(width: 5), Expanded(child: Text(songName.isNotEmpty ? songName : 'Original audio - $displayName', maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)))]),
+            Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 14), const SizedBox(width: 5), Expanded(child: Text(songName.isNotEmpty && songName != "No Song" ? songName : 'Original audio - $displayName', maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)))]),
           ]);
         },
       )),
