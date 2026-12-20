@@ -10,7 +10,9 @@ import '../widgets/create_sheet.dart';
 import 'search_page.dart';
 import 'notification_page.dart';
 
-ValueNotifier<bool> pauseReelsNotifier = ValueNotifier(false);
+// ✅ FIX - Ab 2 alag Switch hai, taaki ek ka gaana dusre pe na baje
+ValueNotifier<bool> pauseReelsNotifier = ValueNotifier(false); // Sirf ReelPage ke liye
+ValueNotifier<bool> pauseHomeNotifier = ValueNotifier(false); // Sirf HomePage ke liye
 
 class MainScreen extends StatefulWidget {
   @override
@@ -23,50 +25,52 @@ class _MainScreenState extends State<MainScreen> {
 
   bool get _isLoggedIn => fb_auth.FirebaseAuth.instance.currentUser != null;
 
+  // ✅ Kaun sa Tab chal raha hai, us hisaab se dono Switch set karo
+  void _updatePauseNotifiers() {
+    // Home pe ho -> Home bajega, Reel band
+    // Reel pe ho -> Reel bajega, Home band
+    // Message / Profile / Create pe ho -> Dono band
+    pauseHomeNotifier.value = _index != 0;
+    pauseReelsNotifier.value = _index != 1;
+  }
+
   void _onTap(int i) {
-    // 1 = Create
     if (i == 1) {
       if (!_isLoggedIn) {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage()));
         return;
       }
+      pauseHomeNotifier.value = true;
       pauseReelsNotifier.value = true;
       showModalBottomSheet(
         context: context,
         backgroundColor: Colors.black,
         builder: (_) => CreateSheet()
       ).whenComplete(() {
-        // FINAL FIX: Sirf Reel page pe ho tabhi resume karo
         Future.delayed(const Duration(milliseconds: 500), () {
           if (!mounted) return;
-          // Agar Camera/Upload khula toh current nahi hoga, toh pause hi rehne do
           if (ModalRoute.of(context)?.isCurrent == true) {
-            if (_index == 1) {
-              pauseReelsNotifier.value = false; // Sirf Reel pe ho toh bajao
-            } else {
-              pauseReelsNotifier.value = true; // Home/Message/Profile pe ho toh band rakho
-            }
+            _updatePauseNotifiers();
           }
         });
       });
       return;
     }
 
-    // 3 = Message
     if (i == 3 && !_isLoggedIn) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage()));
       return;
     }
 
-    // FIX: Sirf Reel index (1) pe false, baaki sab pe true
-    pauseReelsNotifier.value = (i != 2);
-    setState(() => _index = i > 1 ? i - 1 : i);
+    int newIndex = i > 1 ? i - 1 : i;
+    setState(() => _index = newIndex);
+    _updatePauseNotifiers();
   }
 
   Future<bool> _onWillPop() async {
     if (_index != 0) {
       setState(() => _index = 0);
-      pauseReelsNotifier.value = true; // Home pe aaye toh Reel band
+      _updatePauseNotifiers(); // Home pe aaye to Home bajega, Reel band
       return false;
     }
     if (_lastBackPress == null || DateTime.now().difference(_lastBackPress!) > const Duration(seconds: 2)) {
