@@ -25,6 +25,16 @@ class UploadService {
     } catch (_) {}
   }
 
+  // ✅ Cloudinary Video se Thumbnail banane ke liye - Video ka 1st second ki Photo
+  static String _videoThumb(String videoUrl) {
+    try {
+      // https://.../video/upload/v123/abc.mp4 -> https://.../video/upload/so_1,w_540/abc.jpg
+      String t = videoUrl.replaceFirst('/upload/', '/upload/so_1,w_540/');
+      if (t.contains('.mp4')) t = t.substring(0, t.lastIndexOf('.mp4')) + '.jpg';
+      return t;
+    } catch (_) { return videoUrl; }
+  }
+
   // Ye Background me chalega - Page band bhi ho gaya to rukega nahi
   static Future<void> startUpload({
     required File file,
@@ -42,7 +52,6 @@ class UploadService {
     await _updateNotif(0, "Starting...");
     try {
       File fileToUpload = file;
-      // Compress - fast wala
       if (isVideo) {
         await _updateNotif(5, "Compressing...");
         try {
@@ -52,7 +61,6 @@ class UploadService {
         } catch (_) {}
       }
 
-      // Cloudinary Upload - eager HATA DIYA, isliye fast hoga
       dio.Dio dioClient = dio.Dio();
       dioClient.options.connectTimeout = const Duration(minutes: 5);
       dioClient.options.receiveTimeout = const Duration(minutes: 5);
@@ -79,13 +87,31 @@ class UploadService {
       if (url.isEmpty) throw "Cloudinary se URL nahi mila";
 
       await _updateNotif(95, "Saving...");
+
+      // ✅ FIX - Sabse important - Video / Photo ko alag-alag sahi se save karo
+      String finalSongName = (songName == "No Song") ? "No Song" : songName;
+      String finalSongUrl = (songName == "No Song") ? "" : songUrl.trim();
+      if (finalSongUrl == " ") finalSongUrl = "";
+
+      // Video hai to videoUrl me Video, thumbnail me uski Photo
+      // Photo hai to videoUrl khali, imageUrl + thumbnail me Photo
+      String finalVideoUrl = isVideo ? url : "";
+      String finalMediaUrl = url;
+      String finalImageUrl = isVideo ? _videoThumb(url) : url;
+      String finalThumb = isVideo ? _videoThumb(url) : url;
+
       DocumentReference docRef = FirebaseFirestore.instance.collection('posts').doc();
       String docId = docRef.id;
       await docRef.set({
         'uid': FirebaseAuth.instance.currentUser!.uid,
         'title': title, 'title_search': title.toLowerCase(), 'title_lower': title.toLowerCase(),
-        'description': desc, 'songName': songName, 'songUrl': songUrl,
-        'mediaUrl': url, 'videoUrl': url, 'imageUrl': url, 'thumbnail': url,
+        'description': desc,
+        'songName': finalSongName,
+        'songUrl': finalSongUrl,
+        'mediaUrl': finalMediaUrl,
+        'videoUrl': finalVideoUrl,
+        'imageUrl': finalImageUrl,
+        'thumbnail': finalThumb,
         'isVideo': isVideo, 'isLongVideo': isLongVideo,
         'duration': duration,
         'username': FirebaseAuth.instance.currentUser!.displayName ?? "User",
