@@ -58,7 +58,6 @@ class _ProfilePageState extends State<ProfilePage> {
     await _loadSavedAccounts();
   }
 
-  // Friends - Firestore se, Supabase hata diya - turant khulega
   Future<void> _showFriendsList() async {
     String? myUid = FirebaseAuth.instance.currentUser?.uid;
     if (myUid == null) return;
@@ -123,7 +122,6 @@ class _ProfilePageState extends State<ProfilePage> {
     showModalBottomSheet(context: context, backgroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), height: 300, child: Column(children: [const Text("Avatar Chuno", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)), const SizedBox(height: 15), Expanded(child: GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 10, mainAxisSpacing: 10), itemCount: avatarUrls.length, itemBuilder: (_, i) => GestureDetector(onTap: () { Navigator.pop(ctx); _updatePhotoUrl(avatarUrls[i]); }, child: CircleAvatar(backgroundImage: NetworkImage(avatarUrls[i])))))])));
   }
 
-  // DP - Cloudinary se, Supabase hata diya
   Future<void> _pickAndUpload(ImageSource source) async {
     try {
       setState(() => _uploading = true);
@@ -225,7 +223,17 @@ class _ProfilePageState extends State<ProfilePage> {
     return docs;
   }
 
-  bool _isVideoDoc(Map<String, dynamic> d) => d['isVideo'] == true || (d['mediaUrl'] ?? '').toString().contains('.mp4') || (d['type'] ?? '') == 'reel' || (d['type'] ?? '') == 'video';
+  // ✅ FIX 1 - Video ki pehchan ab videoUrl + isVideo se hogi, mediaUrl se nahi
+  bool _isVideoDoc(Map<String, dynamic> d) {
+    if (d['isVideo'] == true) return true;
+    String videoUrl = (d['videoUrl'] ?? '').toString().trim();
+    if (videoUrl.isNotEmpty && videoUrl.toLowerCase().contains('.mp4')) return true;
+    String type = (d['type'] ?? '').toString();
+    if (type == 'reel' || type == 'video') return true;
+    // Photo hai to false - chahe mediaUrl me kuch bhi ho
+    if (d['isVideo'] == false && type == 'post') return false;
+    return false;
+  }
 
   void _openReel(List<QueryDocumentSnapshot> allDocs, int tappedIndex) {
     var videos = allDocs.where((doc) => _isVideoDoc(doc.data() as Map<String, dynamic>)).toList();
@@ -235,18 +243,39 @@ class _ProfilePageState extends State<ProfilePage> {
     Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(initialIndex: correctIndex, myReels: videos)));
   }
 
+  // ✅ FIX 2 - Photo pe tap karoge to Photo khulegi, Video pe tap karoge to Reel khulega
+  void _openPhoto(Map<String, dynamic> data) {
+    String img = (data['imageUrl'] ?? data['thumbnail'] ?? data['mediaUrl'] ?? '').toString();
+    if (img.toLowerCase().contains('.mp4')) img = (data['mediaUrl'] ?? '').toString();
+    String title = (data['title'] ?? '').toString();
+    showDialog(context: context, builder: (_) => Dialog(backgroundColor: Colors.black, insetPadding: const EdgeInsets.all(10), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if (img.isNotEmpty && img.startsWith('http')) CachedNetworkImage(imageUrl: img, fit: BoxFit.contain),
+      if (title.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(title, style: const TextStyle(color: Colors.white))),
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text("Band karo", style: TextStyle(color: Colors.white))),
+    ])));
+  }
+
   Widget _buildReelItem(Map<String, dynamic> data) {
-    String thumb = (data['thumbnail'] ?? '').toString();
-    String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString();
+    bool isVideo = _isVideoDoc(data);
+    String thumb = (data['thumbnail'] ?? data['imageUrl'] ?? '').toString().trim();
+    String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
     String songName = (data['songName'] ?? '').toString();
-    String songUrl = (data['songUrl'] ?? '').toString();
-    bool hasSong = songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
+    String songUrl = (data['songUrl'] ?? '').toString().trim();
+    bool hasSong = isVideo && songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
     int views = (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) is int ? (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) as int : int.tryParse((data['views'] ?? "").toString()) ?? 0;
-    String displayUrl = thumb.isNotEmpty ? thumb : mediaUrl;
+    // ✅ FIX 3 - Thumbnail me Video ka URL hai to usko Photo mat samjho, khali dikhao
+    String displayUrl = thumb;
+    if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
+    if (displayUrl.isEmpty) displayUrl = mediaUrl;
+    if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
+    // Photo hai to uska asli URL dikhao
+    if (!isVideo) displayUrl = (data['imageUrl'] ?? data['mediaUrl'] ?? '').toString();
+    if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
+
     return Stack(fit: StackFit.expand, children: [
-      displayUrl.isNotEmpty ? CachedNetworkImage(imageUrl: displayUrl, fit: BoxFit.cover, placeholder: (_, __) => Container(color: Colors.grey[200], child: const Center(child: CircularProgressIndicator(strokeWidth: 2))), errorWidget: (_, __, ___) => Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: const Center(child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 36)))) : Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: const Center(child: Icon(Icons.videocam, color: Colors.white54, size: 30))),
+      displayUrl.isNotEmpty ? CachedNetworkImage(imageUrl: displayUrl, fit: BoxFit.cover, placeholder: (_, __) => Container(color: Colors.grey[200], child: const Center(child: CircularProgressIndicator(strokeWidth: 2))), errorWidget: (_, __, ___) => Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.play_circle_fill : Icons.photo, color: Colors.white70, size: 36)))) : Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.videocam : Icons.photo, color: Colors.white54, size: 30))),
       Positioned(bottom: 0, left: 0, right: 0, child: Container(height: 50, decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])))),
-      const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
+      if (isVideo) const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
       if (hasSong) Positioned(top: 5, right: 5, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14))),
       Positioned(bottom: 5, left: 5, child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 3), Text(_formatViews(views), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))])),
     ]);
@@ -264,7 +293,7 @@ class _ProfilePageState extends State<ProfilePage> {
     return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: list.length, itemBuilder: (_, i) {
       var d = list[i].data() as Map<String, dynamic>;
       return GestureDetector(onTap: () {
-        if (!_isVideoDoc(d)) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Ye Photo hai"))); return; }
+        if (!_isVideoDoc(d)) { _openPhoto(d); return; }
         _openReel(list, i);
       }, child: _buildReelItem(d));
     });
