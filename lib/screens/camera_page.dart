@@ -46,20 +46,24 @@ class _CameraPageState extends State<CameraPage> {
     {"name": "Natural", "filter": ColorFilter.matrix([1.05, 0, 0, 0, 3, 0, 1.05, 0, 0, 3, 0, 0, 1.05, 0, 3, 0, 0, 0, 1, 0])},
   ];
 
-  late final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: false, enableLandmarks: true, enableClassification: false, performanceMode: FaceDetectorMode.fast));
+  late final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableContours: true, enableLandmarks: true, enableClassification: true, performanceMode: FaceDetectorMode.fast));
   List<Face> _faces = [];
   bool _isDetecting = false;
+  // ✅ FIX 1 - AI Mode ka Switch ab hai - pehle tha hi nahi
+  bool _aiEnabled = true;
   String _selectedSticker = "None";
   double _beautyLevel = 0.7;
+  Size? _imageSize;
   final List<String> _stickers = ["None", "Glasses", "Dog", "Crown", "Heart", "Sparkle", "Angel"];
 
-  String _stickerText(String n) {
-    if (n == "Glasses") return "GLASSES";
-    if (n == "Dog") return "DOG";
-    if (n == "Crown") return "CROWN";
-    if (n == "Heart") return "LOVE";
-    if (n == "Sparkle") return "STAR";
-    if (n == "Angel") return "ANGEL";
+  // ✅ FIX 2 - Pehle sirf GLASSES likha aata tha, ab Emoji aayega - dikhega to sahi
+  String _stickerEmoji(String n) {
+    if (n == "Glasses") return "😎";
+    if (n == "Dog") return "🐶";
+    if (n == "Crown") return "👑";
+    if (n == "Heart") return "❤️";
+    if (n == "Sparkle") return "✨";
+    if (n == "Angel") return "😇";
     return "";
   }
 
@@ -70,12 +74,16 @@ class _CameraPageState extends State<CameraPage> {
   }
 
   Future<void> _startFaceDetection() async {
+    if (!_aiEnabled) return;
     if (_cam == null || !_cam!.value.isInitialized) return;
+    // Pehle se Stream chal raha ho to dobara mat chalao
+    try { await _cam!.stopImageStream(); } catch (_) {}
     try {
       await _cam!.startImageStream((CameraImage image) async {
-        if (_isDetecting || _isRec) return;
+        if (!_aiEnabled || _isDetecting || _isRec) return;
         _isDetecting = true;
         try {
+          _imageSize = Size(image.width.toDouble(), image.height.toDouble());
           final inputImage = _inputImageFromCamera(image);
           if (inputImage != null) {
             final faces = await _faceDetector.processImage(inputImage);
@@ -91,7 +99,7 @@ class _CameraPageState extends State<CameraPage> {
     if (mounted) setState(() => _faces = []);
   }
 
-  // ✅ FIX 1 - WriteBuffer hata diya, BytesBuilder laga diya - ab Build Error nahi aayega
+  // ✅ FIX 3 - Format null aane pe bhi yuv420 maan lo, warna FaceDetector ko null milta tha aur Chehra kabhi nahi milta tha
   InputImage? _inputImageFromCamera(CameraImage image) {
     try {
       final BytesBuilder builder = BytesBuilder();
@@ -102,23 +110,50 @@ class _CameraPageState extends State<CameraPage> {
       if (camera.sensorOrientation == 90) rotation = InputImageRotation.rotation90deg;
       if (camera.sensorOrientation == 180) rotation = InputImageRotation.rotation180deg;
       if (camera.sensorOrientation == 270) rotation = InputImageRotation.rotation270deg;
-      final format = InputImageFormatValue.fromRawValue(image.format.raw);
-      if (format == null) return null;
+      // Pehle format null aata tha to return null ho jata tha - ab yuv420 default kar diya
+      final format = InputImageFormatValue.fromRawValue(image.format.raw) ?? InputImageFormat.yuv420;
       return InputImage.fromBytes(bytes: bytes, metadata: InputImageMetadata(size: Size(image.width.toDouble(), image.height.toDouble()), rotation: rotation, format: format, bytesPerRow: image.planes[0].bytesPerRow));
     } catch (_) { return null; }
   }
 
+  Future<void> _toggleAi() async {
+    setState(() { _aiEnabled = !_aiEnabled; _faces = []; });
+    if (_aiEnabled) {
+      await _startFaceDetection();
+    } else {
+      await _stopFaceDetection();
+    }
+  }
+
+  // ✅ FIX 4 - Sticker ab Screen ke hisaab se sahi jagah chipkega - pehle 720/1280 pakad ke galat jagah chipakta tha
   List<Widget> _buildStickers(Size screen) {
-    if (_selectedSticker == "None" || _faces.isEmpty) return [];
+    if (!_aiEnabled || _selectedSticker == "None" || _faces.isEmpty || _imageSize == null) return [];
     List<Widget> out = [];
     for (var face in _faces) {
       final r = face.boundingBox;
-      double sx = screen.width / 720, sy = screen.height / 1280;
-      double left = r.left * sx, top = r.top * sy, w = r.width * sx, h = r.height * sy;
-      double eTop = top - h * 0.35, eLeft = left + w * 0.15;
-      if (_selectedSticker == "Glasses") { eTop = top + h * 0.15; eLeft = left; }
-      if (_selectedSticker == "Heart") { eTop = top - h * 0.25; eLeft = left + w * 0.7; }
-      out.add(Positioned(left: eLeft, top: eTop, width: w * 0.8, height: h * 0.4, child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.yellow, width: 2)), child: Text(_stickerText(_selectedSticker), style: const TextStyle(color: Colors.yellow, fontSize: 18, fontWeight: FontWeight.bold)))));
+      double sx = screen.width / _imageSize!.width;
+      double sy = screen.height / _imageSize!.height;
+      double left = r.left * sx;
+      double top = r.top * sy;
+      double w = r.width * sx;
+      double h = r.height * sy;
+      // Front Camera hai to mirror karo - warna Sticker ulta chipakta tha
+      bool isFront = _cameras.isNotEmpty && _cameras[_selectedCam].lensDirection == CameraLensDirection.front;
+      if (isFront) left = screen.width - left - w;
+
+      String emoji = _stickerEmoji(_selectedSticker);
+      if (emoji.isEmpty) continue;
+
+      double eTop = top - h * 0.45;
+      double eLeft = left + w * 0.1;
+      double eW = w * 0.8;
+      double fontSize = w * 0.6;
+      if (_selectedSticker == "Glasses") { eTop = top + h * 0.2; eLeft = left; eW = w; fontSize = w * 0.7; }
+      if (_selectedSticker == "Heart") { eTop = top - h * 0.2; eLeft = left + w * 0.65; eW = w * 0.4; fontSize = w * 0.4; }
+      if (_selectedSticker == "Crown") { eTop = top - h * 0.5; eLeft = left + w * 0.1; eW = w * 0.8; }
+      if (_selectedSticker == "Dog") { eTop = top - h * 0.45; eLeft = left - w * 0.05; eW = w * 1.1; }
+
+      out.add(Positioned(left: eLeft, top: eTop, width: eW, child: Center(child: Text(emoji, style: TextStyle(fontSize: fontSize)))));
     }
     return out;
   }
@@ -132,7 +167,7 @@ class _CameraPageState extends State<CameraPage> {
         const SizedBox(height: 12),
         Expanded(child: ListView.builder(scrollDirection: Axis.horizontal, itemCount: items.length, itemBuilder: (_, i) {
           bool sel = selected == items[i];
-          String label = items[i] == "None" ? "No Sticker" : items[i];
+          String label = items[i] == "None" ? "No Sticker" : "${_stickerEmoji(items[i])} ${items[i]}";
           return GestureDetector(onTap: () { onPick(items[i]); Navigator.pop(context); }, child: Container(margin: const EdgeInsets.only(right: 10), padding: const EdgeInsets.symmetric(horizontal: 12), decoration: BoxDecoration(color: sel ? Colors.pink : Colors.white24, borderRadius: BorderRadius.circular(30)), child: Center(child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)))));
         })),
       ]));
@@ -141,7 +176,7 @@ class _CameraPageState extends State<CameraPage> {
 
   @override void initState() {
     super.initState();
-    try { pauseReelsNotifier.value = true; } catch (_) {}
+    try { pauseReelsNotifier.value = true; pauseHomeNotifier.value = true; } catch (_) {}
     _initCamOnce();
     _audio.setLoopMode(LoopMode.one);
   }
@@ -152,10 +187,13 @@ class _CameraPageState extends State<CameraPage> {
       if (await Permission.microphone.request() != PermissionStatus.granted) return;
       _cameras = await availableCameras();
       if (_cameras.isEmpty) return;
-      _cam = CameraController(_cameras[0], ResolutionPreset.medium, enableAudio: true);
+      // ✅ Front Camera pehle dhoondho - Snapchat jaisa, Sticker ke liye Front hi chahiye
+      int frontIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+      if (frontIdx != -1) _selectedCam = frontIdx;
+      _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
       await _cam!.initialize();
       if (mounted) setState(() => _init = true);
-      _startFaceDetection();
+      if (_aiEnabled) _startFaceDetection();
     } catch (e) { debugPrint("Camera error: $e"); }
   }
 
@@ -165,10 +203,10 @@ class _CameraPageState extends State<CameraPage> {
     if (mounted) setState(() => _init = false);
     _selectedCam = _selectedCam == 0 ? 1 : 0;
     await _cam?.dispose();
-    _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true);
+    _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
     await _cam!.initialize();
     if (mounted) setState(() => _init = true);
-    _startFaceDetection();
+    if (_aiEnabled) _startFaceDetection();
   }
 
   void _startTimer() { _sec = 0; _timer?.cancel(); _timer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() => _sec++); }); }
@@ -182,7 +220,8 @@ class _CameraPageState extends State<CameraPage> {
         final f = await _cam!.stopVideoRecording();
         await _audio.stop(); _stopTimer();
         if (mounted) setState(() { _isRec = false; _file = f; });
-        await _preview(); _startFaceDetection();
+        await _preview();
+        if (_aiEnabled) _startFaceDetection();
       } catch (_) { _stopTimer(); if (mounted) setState(() => _isRec = false); }
     } else {
       try {
@@ -236,7 +275,6 @@ class _CameraPageState extends State<CameraPage> {
     final p = ImagePicker();
     XFile? f = _mode != "Story" ? await p.pickVideo(source: ImageSource.gallery, maxDuration: Duration(minutes: _mode == "Video" ? 90 : 15)) : await p.pickImage(source: ImageSource.gallery);
     if (f != null) {
-      // ✅ FIX - Gallery se naya Video liya to purana Song hata do, warna purana gaana chipka rahega
       if (mounted) setState(() { _file = f; _song = "No Song"; _currentSongUrl = null; });
       await _audio.stop();
       if (f.path.endsWith(".mp4")) await _preview();
@@ -272,7 +310,6 @@ class _CameraPageState extends State<CameraPage> {
                       if (_vCtrl != null) { await _vCtrl!.setVolume(1); }
                     }),
                   ]),
-                  // ✅ FIX 2 - Song select pe URL khali ho to select hi mat karo
                   onTap: () async {
                     if (url.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Is gaane ka preview nahi mila, dusra gaana try karo")));
@@ -291,12 +328,10 @@ class _CameraPageState extends State<CameraPage> {
     });
   }
 
-  // ✅ FIX 3 - Upload pe sahi songUrl jayega, khali " " nahi jayega
   Future<void> _goToUpload() async {
     await _audio.stop(); _timer?.cancel();
     try { await _vCtrl?.pause(); } catch (_) {}
     if (_file == null) return;
-    // Agar No Song hai to songUrl khali bhejo, warna Firestore me " " save hoga aur Home pe gaana kabhi nahi bajega
     String finalSongUrl = (_song == "No Song") ? "" : (_currentSongUrl ?? "");
     String finalSongName = (_song == "No Song") ? "No Song" : _song;
     if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => UploadPage(prefile: File(_file!.path), isVideo: _mode != "Story", isLong: _mode == "Video", songName: finalSongName, songUrl: finalSongUrl)));
@@ -312,7 +347,7 @@ class _CameraPageState extends State<CameraPage> {
 
   @override void dispose() {
     _faceDetector.close(); _cam?.dispose(); _vCtrl?.dispose(); _timer?.cancel(); _audio.dispose();
-    try { pauseReelsNotifier.value = false; } catch (_) {}
+    try { pauseReelsNotifier.value = false; pauseHomeNotifier.value = false; } catch (_) {}
     super.dispose();
   }
 
@@ -324,11 +359,23 @@ class _CameraPageState extends State<CameraPage> {
     }
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text("Create $_mode"), leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () { _audio.stop(); try { pauseReelsNotifier.value = false; } catch (_) {} Navigator.pop(context); }), actions: [IconButton(icon: const Icon(Icons.cameraswitch, color: Colors.white), onPressed: _switchCamera), if (_song != "No Song") Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 8), constraints: const BoxConstraints(maxWidth: 100), child: Text(_song, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.pink, fontSize: 11)))), IconButton(icon: const Icon(Icons.music_note, color: Colors.white), onPressed: _pickSong)]),
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text("Create $_mode"), leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () { _audio.stop(); try { pauseReelsNotifier.value = false; pauseHomeNotifier.value = false; } catch (_) {} Navigator.pop(context); }), actions: [
+        // ✅ AI ON / OFF Button - ab dikhega
+        TextButton.icon(onPressed: _toggleAi, icon: Icon(_aiEnabled ? Icons.smart_toy : Icons.smart_toy_outlined, color: _aiEnabled ? Colors.green : Colors.white54, size: 18), label: Text(_aiEnabled ? "AI ON" : "AI OFF", style: TextStyle(color: _aiEnabled ? Colors.green : Colors.white54, fontSize: 11, fontWeight: FontWeight.bold))),
+        IconButton(icon: const Icon(Icons.cameraswitch, color: Colors.white), onPressed: _switchCamera),
+        if (_song != "No Song") Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 8), constraints: const BoxConstraints(maxWidth: 100), child: Text(_song, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.pink, fontSize: 11)))),
+        IconButton(icon: const Icon(Icons.music_note, color: Colors.white), onPressed: _pickSong)
+      ]),
       body: Stack(children: [
         Positioned.fill(child: _init && _cam != null ? ColorFiltered(colorFilter: _autoBeautyFilter, child: CameraPreview(_cam!)) : const Center(child: CircularProgressIndicator(color: Colors.white))),
         ..._buildStickers(MediaQuery.of(context).size),
-        if (_faces.isNotEmpty) Positioned(top: 70, left: 16, right: 16, child: Row(children: [const Icon(Icons.auto_fix_high, color: Colors.white, size: 18), Expanded(child: Slider(value: _beautyLevel, min: 0, max: 1, activeColor: Colors.pink, onChanged: (v) => setState(() => _beautyLevel = v))), Text("${(_beautyLevel * 100).toInt()}%", style: const TextStyle(color: Colors.white, fontSize: 12))])),
+        // ✅ AI Status - Chehra mila ya nahi, upar se hi pata chal jayega
+        if (_aiEnabled && _selectedSticker != "None" && _faces.isEmpty)
+          Positioned(top: 70, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Text("Chehra Camera ke saamne lao - AI dhoondh raha hai...", style: TextStyle(color: Colors.white, fontSize: 12))))),
+        if (_aiEnabled && _selectedSticker != "None" && _faces.isNotEmpty)
+          Positioned(top: 70, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.green, borderRadius: BorderRadius.circular(20)), child: Text("AI Face Mil Gaya ✅ - ${_faces.length} Chehra", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))))),
+        if (_faces.isNotEmpty && _selectedSticker == "None")
+          Positioned(top: 70, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Text("AI ON hai - Neeche se Sticker chuno 👇", style: TextStyle(color: Colors.white, fontSize: 12))))),
         Positioned(top: 20, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [_modeBtn("Reel"), _modeBtn("Video"), _modeBtn("Story")])),
         Positioned(bottom: 30, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
           GestureDetector(onTap: _pickGallery, child: const Column(children: [Icon(Icons.photo_library, color: Colors.white, size: 32), SizedBox(height: 4), Text("Gallery", style: TextStyle(color: Colors.white, fontSize: 12))])),
@@ -336,7 +383,7 @@ class _CameraPageState extends State<CameraPage> {
           Row(children: [
             _btn(Icons.face_retouching_natural, _filters[_selectedFilter]['name'] as String, () => _showSheet("Beauty Filters", _filters.map((e) => e['name'].toString()).toList(), _filters[_selectedFilter]['name'] as String, (v) => setState(() => _selectedFilter = _filters.indexWhere((e) => e['name'] == v)))),
             const SizedBox(width: 10),
-            _btn(Icons.emoji_emotions, _selectedSticker, () => _showSheet("AI Stickers - Face pe Auto Chipkega", _stickers, _selectedSticker, (v) => setState(() => _selectedSticker = v))),
+            _btn(Icons.emoji_emotions, _selectedSticker == "None" ? "Sticker" : _selectedSticker, () => _showSheet("AI Stickers - Face pe Auto Chipkega", _stickers, _selectedSticker, (v) => setState(() => _selectedSticker = v))),
           ]),
         ])),
         if (_isRec) Positioned(top: 80, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(20)), child: Text(_fmt(_sec), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))))),
