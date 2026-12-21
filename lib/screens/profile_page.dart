@@ -18,6 +18,8 @@ String fmtCount(int n) {
   return "$n";
 }
 
+int _toInt(dynamic v) => int.tryParse(v.toString()) ?? 0;
+
 class ProfilePage extends StatefulWidget {
   final String? userId;
   const ProfilePage({super.key, this.userId});
@@ -82,7 +84,6 @@ class _ProfilePageState extends State<ProfilePage> {
     if (mounted) setState(() { _followers = a.docs.length; _following = b.docs.length; });
   }
 
-  // ✅ TOTAL COUNT - Saari Post ka Like + View jod ke dikhayenge
   Future<void> _loadTotalCounts() async {
     if (_profileUid.isEmpty) return;
     var snap = await FirebaseFirestore.instance.collection('posts').where('userId', isEqualTo: _profileUid).get();
@@ -90,7 +91,7 @@ class _ProfilePageState extends State<ProfilePage> {
     for (var d in snap.docs) {
       var m = d.data() as Map<String, dynamic>;
       l += (m['likes'] as List?)?.length ?? 0;
-      v += (m['views'] ?? 0) is int ? (m['views'] ?? 0) : int.tryParse((m['views'] ?? "0").toString()) ?? 0;
+      v += _toInt(m['views']);
     }
     if (mounted) setState(() { _totalLikes = l; _totalViews = v; });
   }
@@ -105,7 +106,6 @@ class _ProfilePageState extends State<ProfilePage> {
     } else {
       await FirebaseFirestore.instance.collection('follows').add({'follower_uid': me.uid, 'following_uid': _profileUid, 'createdAt': FieldValue.serverTimestamp()});
       setState(() { _isFollowing = true; _followers++; });
-      // ✅ Ab global wala Function chalega, duplicate nahi
       sendNotification(toUserId: _profileUid, type: 'follow', postId: '');
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Follow kar diya ✅"), backgroundColor: Colors.green));
     }
@@ -301,11 +301,10 @@ class _ProfilePageState extends State<ProfilePage> {
     if (img.toLowerCase().contains('.mp4')) img = (data['mediaUrl'] ?? '').toString();
     String title = (data['title'] ?? '').toString();
     int likes = (data['likes'] as List?)?.length ?? 0;
-    int views = (data['views'] ?? 0) is int ? (data['views'] ?? 0) : int.tryParse((data['views'] ?? "0").toString()) ?? 0;
+    int views = _toInt(data['views']);
     showDialog(context: context, builder: (_) => Dialog(backgroundColor: Colors.black, insetPadding: const EdgeInsets.all(10), child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (img.isNotEmpty && img.startsWith('http')) CachedNetworkImage(imageUrl: img, fit: BoxFit.contain),
       if (title.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(title, style: const TextStyle(color: Colors.white))),
-      // ✅ Photo pe bhi Count dikhega
       Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         const Icon(Icons.favorite, color: Colors.red, size: 16), const SizedBox(width: 4), Text(fmtCount(likes), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         const SizedBox(width: 16), const Icon(Icons.visibility, color: Colors.white, size: 16), const SizedBox(width: 4), Text(fmtCount(views), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -323,7 +322,7 @@ class _ProfilePageState extends State<ProfilePage> {
     String songName = (data['songName'] ?? '').toString();
     String songUrl = (data['songUrl'] ?? '').toString().trim();
     bool hasSong = isVideo && songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
-    int views = (data['views'] ?? 0) is int ? (data['views'] ?? 0) : int.tryParse((data['views'] ?? "0").toString()) ?? 0;
+    int views = _toInt(data['views']);
     int likes = (data['likes'] as List?)?.length ?? 0;
     String displayUrl = thumb;
     if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
@@ -337,7 +336,6 @@ class _ProfilePageState extends State<ProfilePage> {
       Positioned(bottom: 0, left: 0, right: 0, child: Container(height: 50, decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])))),
       if (isVideo) const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
       if (hasSong) Positioned(top: 5, right: 5, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14))),
-      // ✅ LIKE + VIEW + COMMENT COUNT - Har Post pe
       Positioned(bottom: 5, left: 5, right: 5, child: Row(children: [
         const Icon(Icons.favorite, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(likes), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
         const SizedBox(width: 8), const Icon(Icons.visibility, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(views), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
@@ -385,7 +383,6 @@ class _ProfilePageState extends State<ProfilePage> {
               const Text("  •  ", style: TextStyle(color: Colors.grey)),
               Text("$_following Following", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
             ]),
-            // ✅ TOTAL LIKE + VIEW - Profile ke upar hi dikhega
             const SizedBox(height: 6),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const Icon(Icons.favorite, color: Colors.red, size: 16), const SizedBox(width: 4), Text("${fmtCount(_totalLikes)} Likes", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13)),
