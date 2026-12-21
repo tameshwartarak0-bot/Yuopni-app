@@ -12,24 +12,10 @@ String optUrl(String u) {
   return u.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_720,c_limit/');
 }
 
-// ✅ NOTIFICATION - Reel se Like/Comment/Share ka Notification
-Future<void> sendReelNotification({required String toUserId, required String type, required String postId, String text = ""}) async {
-  var me = FirebaseAuth.instance.currentUser;
-  if (me == null || me.uid == toUserId || toUserId.isEmpty) return;
-  try {
-    var myDoc = await FirebaseFirestore.instance.collection('users').doc(me.uid).get();
-    String myName = myDoc.data()?['username'] ?? 'User';
-    String myPhoto = myDoc.data()?['photoUrl'] ?? '';
-    String msg = "";
-    if (type == 'like') msg = "$myName ne teri Reel ko Like kiya ❤️";
-    if (type == 'comment') msg = "$myName ne Comment kiya: $text";
-    if (type == 'share') msg = "$myName ne teri Reel Share ki 🔥";
-    await FirebaseFirestore.instance.collection('notifications').add({
-      'toUserId': toUserId, 'fromUserId': me.uid, 'fromName': myName, 'fromPhoto': myPhoto,
-      'type': type, 'postId': postId, 'message': msg, 'text': text,
-      'isRead': false, 'createdAt': FieldValue.serverTimestamp(),
-    });
-  } catch (_) {}
+String fmtCount(int n) {
+  if (n >= 1000000) return "${(n / 1000000).toStringAsFixed(1)}M";
+  if (n >= 1000) return "${(n / 1000).toStringAsFixed(1)}K";
+  return "$n";
 }
 
 class ReelPage extends StatefulWidget {
@@ -83,10 +69,12 @@ class _ReelItemState extends State<ReelItem> {
   VideoPlayerController? _vc; final AudioPlayer _song = AudioPlayer();
   bool _init = false, _err = false, _liked = false, _popup = false;
   int _likes = 0; String _curSong = "";
+  bool _viewCounted = false;
 
   String get _vUrl => optUrl((widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim());
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
   String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
+  int get _views => (widget.data['views'] ?? 0) is int ? (widget.data['views'] ?? 0) : int.tryParse((widget.data['views'] ?? "0").toString()) ?? 0;
   bool get _hasSong => _sUrl.isNotEmpty;
 
   @override void initState() {
@@ -110,8 +98,16 @@ class _ReelItemState extends State<ReelItem> {
     } catch (_) { if (mounted) setState(() => _err = true); }
   }
 
+  // ✅ VIEW COUNT - Reel chalte hi View +1, ek baar hi
+  void _addView() {
+    if (_viewCounted) return;
+    _viewCounted = true;
+    FirebaseFirestore.instance.collection('posts').doc(widget.docId).update({'views': FieldValue.increment(1)}).catchError((_) {});
+  }
+
   Future<void> _play() async {
     if (_vc == null || !mounted || pauseReelsNotifier.value || !widget.isActive || _popup) return;
+    _addView();
     try {
       if (_hasSong) {
         await _vc!.setVolume(0);
@@ -146,13 +142,12 @@ class _ReelItemState extends State<ReelItem> {
     return true;
   }
 
-  // ✅ LIKE + NOTIFICATION
   void _like() async {
     if (!_login()) return; var uid = FirebaseAuth.instance.currentUser!.uid;
     setState(() { _liked = !_liked; _likes += _liked ? 1 : -1; });
     var ref = FirebaseFirestore.instance.collection('posts').doc(widget.docId);
     _liked ? ref.update({'likes': FieldValue.arrayUnion([uid])}) : ref.update({'likes': FieldValue.arrayRemove([uid])});
-    if (_liked) sendReelNotification(toUserId: _ownerId, type: 'like', postId: widget.docId);
+    if (_liked) sendNotification(toUserId: _ownerId, type: 'like', postId: widget.docId);
   }
 
   void _pausePopup() { _popup = true; _pause(); }
@@ -162,8 +157,7 @@ class _ReelItemState extends State<ReelItem> {
     String? uid = FirebaseAuth.instance.currentUser?.uid;
     await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({'sender': uid, 'type': 'reel', 'videoUrl': _vUrl, 'postId': widget.docId, 'caption': widget.data['caption'] ?? widget.data['title'] ?? '', 'thumbnail': widget.data['thumbnail'] ?? '', 'songName': widget.data['songName'] ?? 'No Song', 'songUrl': widget.data['songUrl'] ?? '', 'time': FieldValue.serverTimestamp()});
     await FirebaseFirestore.instance.collection('chats').doc(chatId).set({'lastMsg': "🎬 Reel bheji", 'lastTime': FieldValue.serverTimestamp()}, SetOptions(merge: true));
-    // ✅ SHARE + NOTIFICATION - Chat me Share kiya to bhi Owner ko jayega
-    sendReelNotification(toUserId: _ownerId, type: 'share', postId: widget.docId);
+    sendNotification(toUserId: _ownerId, type: 'share', postId: widget.docId);
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("$name ko reel bhej di ✅"), backgroundColor: Colors.green));
   }
 
@@ -194,7 +188,7 @@ class _ReelItemState extends State<ReelItem> {
     await showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1A1A1A), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (_) => Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
       Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10))), const SizedBox(height: 15),
       ListTile(leading: const CircleAvatar(backgroundColor: Colors.orange, child: Icon(Icons.message, color: Colors.white)), title: const Text("Yuopni Message me bhejo", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), onTap: () { Navigator.pop(context); _shareSheet(); }),
-      ListTile(leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.share, color: Colors.white)), title: const Text("WhatsApp pe bhejo", style: TextStyle(color: Colors.white)), subtitle: Text(link, style: const TextStyle(color: Colors.white54, fontSize: 12)), onTap: () { Navigator.pop(context); Share.share("Yuopni pe ye Reel dekho 🔥 $link"); sendReelNotification(toUserId: _ownerId, type: 'share', postId: widget.docId); }),
+      ListTile(leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.share, color: Colors.white)), title: const Text("WhatsApp pe bhejo", style: TextStyle(color: Colors.white)), subtitle: Text(link, style: const TextStyle(color: Colors.white54, fontSize: 12)), onTap: () { Navigator.pop(context); Share.share("Yuopni pe ye Reel dekho 🔥 $link"); sendNotification(toUserId: _ownerId, type: 'share', postId: widget.docId); }),
       const SizedBox(height: 10),
     ])));
     _resumePopup();
@@ -221,6 +215,9 @@ class _ReelItemState extends State<ReelItem> {
           )
         : const Center(child: CircularProgressIndicator(color: Colors.white)),
 
+      // ✅ VIEW COUNT - Upar Left me
+      Positioned(top: 40, left: 15, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 5), Text("${fmtCount(_views)} views", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))]))),
+
       Positioned(bottom: 35, left: 15, right: 80, child: StreamBuilder<DocumentSnapshot>(stream: uid2.isNotEmpty ? FirebaseFirestore.instance.collection('users').doc(uid2).snapshots() : null, builder: (_, s) {
         String name = (widget.data['username'] ?? 'Yuopni User').toString(); String photo = uPhoto;
         if (s.hasData && s.data!.exists) { var u = s.data!.data() as Map<String, dynamic>?; name = (u?['username'] ?? name).toString(); photo = (u?['photoUrl'] ?? photo).toString(); }
@@ -232,8 +229,24 @@ class _ReelItemState extends State<ReelItem> {
           Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 14), const SizedBox(width: 5), Expanded(child: Text(songName.isNotEmpty && songName != "No Song" ? songName : 'Original audio - $name', maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)))]),
         ]);
       })),
-      Positioned(right: 5, bottom: 90, child: Column(children: [IconButton(icon: Icon(_liked ? Icons.favorite : Icons.favorite_border, color: _liked ? Colors.red : Colors.white, size: 32), onPressed: _like), Text("$_likes", style: const TextStyle(color: Colors.white, fontSize: 12)), const SizedBox(height: 15), IconButton(icon: const Icon(Icons.comment_outlined, color: Colors.white, size: 28), onPressed: _comment), const Text("Comment", style: TextStyle(color: Colors.white, fontSize: 10)), const SizedBox(height: 15), IconButton(icon: const Icon(Icons.share, color: Colors.white, size: 28), onPressed: _onShare), const Text("Share", style: TextStyle(color: Colors.white, fontSize: 10))])),
-      if (widget.showBack) Positioned(top: 40, left: 10, child: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context))),
+      // ✅ LIKE + COMMENT + VIEW + SHARE - Sab Count ke saath
+      Positioned(right: 5, bottom: 90, child: Column(children: [
+        IconButton(icon: Icon(_liked ? Icons.favorite : Icons.favorite_border, color: _liked ? Colors.red : Colors.white, size: 32), onPressed: _like),
+        Text(fmtCount(_likes), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 15),
+        IconButton(icon: const Icon(Icons.comment_outlined, color: Colors.white, size: 28), onPressed: _comment),
+        StreamBuilder<QuerySnapshot>(
+          stream: FirebaseFirestore.instance.collection('posts').doc(widget.docId).collection('comments').snapshots(),
+          builder: (_, snap) => Text(fmtCount(snap.hasData ? snap.data!.docs.length : 0), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+        ),
+        const SizedBox(height: 15),
+        const Icon(Icons.visibility, color: Colors.white, size: 26),
+        Text(fmtCount(_views), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 15),
+        IconButton(icon: const Icon(Icons.share, color: Colors.white, size: 28), onPressed: _onShare),
+        const Text("Share", style: TextStyle(color: Colors.white, fontSize: 10)),
+      ])),
+      if (widget.showBack) Positioned(top: 40, right: 10, child: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context))),
     ]));
   }
 }
@@ -243,6 +256,6 @@ class CommentSheet extends StatelessWidget {
   CommentSheet({super.key, required this.reelId, this.ownerId = ""});
   @override Widget build(BuildContext context) {
     TextEditingController c = TextEditingController();
-    return Container(height: 350, padding: const EdgeInsets.all(10), child: Column(children: [const Text("Comments", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), Expanded(child: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').doc(reelId).collection('comments').orderBy('createdAt', descending: true).snapshots(), builder: (_, snap) { if (!snap.hasData) return const Center(child: CircularProgressIndicator()); return ListView(children: snap.data!.docs.map((d) { var m = d.data() as Map<String, dynamic>; return ListTile(title: Text(m['text'] ?? '', style: const TextStyle(color: Colors.white)), subtitle: Text(m['username'] ?? '', style: const TextStyle(color: Colors.grey))); }).toList()); })), Row(children: [Expanded(child: TextField(controller: c, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: "Comment...", hintStyle: TextStyle(color: Colors.grey)))), IconButton(icon: const Icon(Icons.send, color: Colors.white), onPressed: () async { if (c.text.trim().isEmpty) return; var u = FirebaseAuth.instance.currentUser; String uid = u?.uid ?? ''; var userDoc = await FirebaseFirestore.instance.collection('users').doc(uid).get(); String name = userDoc.data()?['username'] ?? 'User'; String txt = c.text.trim(); await FirebaseFirestore.instance.collection('posts').doc(reelId).collection('comments').add({'text': txt, 'username': name, 'createdAt': FieldValue.serverTimestamp()}); sendReelNotification(toUserId: ownerId, type: 'comment', postId: reelId, text: txt); c.clear(); })])]));
+    return Container(height: 350, padding: const EdgeInsets.all(10), child: Column(children: [const Text("Comments", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), Expanded(child: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').doc(reelId).collection('comments').orderBy('createdAt', descending: true).snapshots(), builder: (_, snap) { if (!snap.hasData) return const Center(child: CircularProgressIndicator()); return ListView(children: snap.data!.docs.map((d) { var m = d.data() as Map<String, dynamic>; return ListTile(title: Text(m['text'] ?? '', style: const TextStyle(color: Colors.white)), subtitle: Text(m['username'] ?? '', style: const TextStyle(color: Colors.grey))); }).toList()); })), Row(children: [Expanded(child: TextField(controller: c, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: "Comment...", hintStyle: TextStyle(color: Colors.grey)))), IconButton(icon: const Icon(Icons.send, color: Colors.white), onPressed: () async { if (c.text.trim().isEmpty) return; var u = FirebaseAuth.instance.currentUser; String uid = u?.uid ?? ''; var userDoc = await FirebaseFirestore.instance.collection('users').doc(uid).get(); String name = userDoc.data()?['username'] ?? 'User'; String txt = c.text.trim(); await FirebaseFirestore.instance.collection('posts').doc(reelId).collection('comments').add({'text': txt, 'username': name, 'createdAt': FieldValue.serverTimestamp()}); sendNotification(toUserId: ownerId, type: 'comment', postId: reelId, text: txt); c.clear(); })])]));
   }
 }
