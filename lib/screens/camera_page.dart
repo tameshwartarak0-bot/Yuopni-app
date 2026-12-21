@@ -14,8 +14,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'upload_page.dart';
 import '../global.dart';
-// ✅ FIX - import 'main_screen.dart'; HATA DIYA
-// pauseReelsNotifier + pauseHomeNotifier ab global.dart se aayenge
 
 class CameraPage extends StatefulWidget {
   const CameraPage({super.key});
@@ -66,10 +64,14 @@ class _CameraPageState extends State<CameraPage> {
     return "";
   }
 
+  // ✅ FIX 1 - BEAUTY: Filter + Beauty Slider dono milake
   ColorFilter get _autoBeautyFilter {
-    if (_faces.isEmpty) return _filters[_selectedFilter]['filter'] as ColorFilter;
-    double b = _beautyLevel * 15;
-    return ColorFilter.matrix([1.12, 0, 0, 0, 5 + b, 0, 1.08, 0, 0, 8 + b, 0, 0, 1.05, 0, 10 + b, 0, 0, 0, 1, 0]);
+    var base = _filters[_selectedFilter]['filter'] as ColorFilter;
+    if (_beautyLevel <= 0.01) return base;
+    // Beauty = Skin ko soft + thoda gora. Slider se control hoga
+    double b = _beautyLevel * 22;
+    double s = 1.0 + (_beautyLevel * 0.12);
+    return ColorFilter.matrix([s, 0, 0, 0, b, 0, s, 0, 0, b, 0, 0, s, 0, b, 0, 0, 0, 1, 0]);
   }
 
   Future<void> _startFaceDetection() async {
@@ -78,14 +80,15 @@ class _CameraPageState extends State<CameraPage> {
     try { await _cam!.stopImageStream(); } catch (_) {}
     try {
       await _cam!.startImageStream((CameraImage image) async {
-        if (!_aiEnabled || _isDetecting || _isRec) return;
+        if (!_aiEnabled || _isDetecting) return;
         _isDetecting = true;
         try {
           _imageSize = Size(image.width.toDouble(), image.height.toDouble());
           final inputImage = _inputImageFromCamera(image);
           if (inputImage != null) {
             final faces = await _faceDetector.processImage(inputImage);
-            if (mounted) setState(() => _faces = faces);
+            if (mounted && faces.length != _faces.length) setState(() => _faces = faces);
+            else if (mounted && faces.isNotEmpty) setState(() => _faces = faces);
           }
         } catch (_) {} finally { _isDetecting = false; }
       });
@@ -97,54 +100,77 @@ class _CameraPageState extends State<CameraPage> {
     if (mounted) setState(() => _faces = []);
   }
 
+  // ✅ FIX 2 - FACE DETECTION: YUV420 ko sahi tarike se bhejo, warna Chehra milega hi nahi
   InputImage? _inputImageFromCamera(CameraImage image) {
     try {
-      final BytesBuilder builder = BytesBuilder();
-      for (final Plane plane in image.planes) { builder.add(plane.bytes); }
-      final Uint8List bytes = builder.toBytes();
       final camera = _cameras[_selectedCam];
+      // Front camera hai to rotation ulta hota hai
       InputImageRotation rotation = InputImageRotation.rotation0deg;
       if (camera.sensorOrientation == 90) rotation = InputImageRotation.rotation90deg;
       if (camera.sensorOrientation == 180) rotation = InputImageRotation.rotation180deg;
       if (camera.sensorOrientation == 270) rotation = InputImageRotation.rotation270deg;
+      // Front camera ke liye mirror fix
+      if (camera.lensDirection == CameraLensDirection.front) {
+        if (rotation == InputImageRotation.rotation90deg) rotation = InputImageRotation.rotation270deg;
+        else if (rotation == InputImageRotation.rotation270deg) rotation = InputImageRotation.rotation90deg;
+      }
       final format = InputImageFormatValue.fromRawValue(image.format.raw) ?? InputImageFormat.yuv420;
-      return InputImage.fromBytes(bytes: bytes, metadata: InputImageMetadata(size: Size(image.width.toDouble(), image.height.toDouble()), rotation: rotation, format: format, bytesPerRow: image.planes[0].bytesPerRow));
+      // Sirf pehla plane mat bhejo, saare plane jodo
+      final BytesBuilder builder = BytesBuilder();
+      for (final Plane plane in image.planes) { builder.add(plane.bytes); }
+      return InputImage.fromBytes(bytes: builder.toBytes(), metadata: InputImageMetadata(size: Size(image.width.toDouble(), image.height.toDouble()), rotation: rotation, format: format, bytesPerRow: image.planes[0].bytesPerRow));
     } catch (_) { return null; }
   }
 
   Future<void> _toggleAi() async {
     setState(() { _aiEnabled = !_aiEnabled; _faces = []; });
-    if (_aiEnabled) {
-      await _startFaceDetection();
-    } else {
-      await _stopFaceDetection();
-    }
+    if (_aiEnabled) await _startFaceDetection(); else await _stopFaceDetection();
   }
 
+  // ✅ FIX 3 - STICKER POSITION: Ab Aankh / Naak ke hisaab se chipkega, andaze se nahi
   List<Widget> _buildStickers(Size screen) {
     if (!_aiEnabled || _selectedSticker == "None" || _faces.isEmpty || _imageSize == null) return [];
     List<Widget> out = [];
+    bool isFront = _cameras.isNotEmpty && _cameras[_selectedCam].lensDirection == CameraLensDirection.front;
+    // Camera ki photo 90 degree ghumi hoti hai, isliye width/height ulte hain
+    // Preview pura screen bharta hai, isliye scale aise nikalo
+    double scaleX = screen.width / _imageSize!.height;
+    double scaleY = screen.height / _imageSize!.width;
+    double scale = scaleX > scaleY ? scaleX : scaleY; // Cover jaisa
+
     for (var face in _faces) {
       final r = face.boundingBox;
-      double sx = screen.width / _imageSize!.width;
-      double sy = screen.height / _imageSize!.height;
-      double left = r.left * sx;
-      double top = r.top * sy;
-      double w = r.width * sx;
-      double h = r.height * sy;
-      bool isFront = _cameras.isNotEmpty && _cameras[_selectedCam].lensDirection == CameraLensDirection.front;
+      // ML Kit ka box (x,y) ko screen ke (x,y) me badlo - ghuma ke
+      double left = r.top * scale;
+      double top = r.left * scale;
+      double w = r.height * scale;
+      double h = r.width * scale;
+      // Center me lao kyunki cover me thoda katta hai
+      left += (screen.width - _imageSize!.height * scale) / 2;
+      top += (screen.height - _imageSize!.width * scale) / 2;
       if (isFront) left = screen.width - left - w;
+
       String emoji = _stickerEmoji(_selectedSticker);
       if (emoji.isEmpty) continue;
-      double eTop = top - h * 0.45;
-      double eLeft = left + w * 0.1;
-      double eW = w * 0.8;
-      double fontSize = w * 0.6;
-      if (_selectedSticker == "Glasses") { eTop = top + h * 0.2; eLeft = left; eW = w; fontSize = w * 0.7; }
-      if (_selectedSticker == "Heart") { eTop = top - h * 0.2; eLeft = left + w * 0.65; eW = w * 0.4; fontSize = w * 0.4; }
-      if (_selectedSticker == "Crown") { eTop = top - h * 0.5; eLeft = left + w * 0.1; eW = w * 0.8; }
+
+      // Aankh ka point mil gaya to wahi pe Chashma lagao - sabse sahi tarika
+      var leftEye = face.landmarks[FaceLandmarkType.leftEye]?.position;
+      var rightEye = face.landmarks[FaceLandmarkType.rightEye]?.position;
+      double eTop = top - h * 0.35, eLeft = left + w * 0.05, eW = w * 0.9, fontSize = w * 0.65;
+
+      if (_selectedSticker == "Glasses" && leftEye != null && rightEye != null) {
+        // Dono aankh ke beech me Chashma
+        double eyeY = (leftEye.y + rightEye.y) / 2 * scale + (screen.height - _imageSize!.width * scale) / 2;
+        double eyeX = (leftEye.x + rightEye.x) / 2 * scale;
+        if (isFront) eyeX = screen.width - eyeX;
+        eTop = eyeY - w * 0.25; eLeft = eyeX - w * 0.5; eW = w; fontSize = w * 0.7;
+      }
+      if (_selectedSticker == "Crown") { eTop = top - h * 0.55; eLeft = left + w * 0.1; eW = w * 0.8; }
+      if (_selectedSticker == "Heart") { eTop = top - h * 0.1; eLeft = left + w * 0.6; eW = w * 0.4; fontSize = w * 0.4; }
       if (_selectedSticker == "Dog") { eTop = top - h * 0.45; eLeft = left - w * 0.05; eW = w * 1.1; }
-      out.add(Positioned(left: eLeft, top: eTop, width: eW, child: Center(child: Text(emoji, style: TextStyle(fontSize: fontSize)))));
+      if (_selectedSticker == "Angel") { eTop = top - h * 0.55; eLeft = left + w * 0.25; eW = w * 0.5; fontSize = w * 0.5; }
+
+      out.add(Positioned(left: eLeft, top: eTop, width: eW, child: Center(child: Text(emoji, style: TextStyle(fontSize: fontSize, shadows: const [Shadow(color: Colors.black26, blurRadius: 2)])))));
     }
     return out;
   }
@@ -180,7 +206,7 @@ class _CameraPageState extends State<CameraPage> {
       if (_cameras.isEmpty) return;
       int frontIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
       if (frontIdx != -1) _selectedCam = frontIdx;
-      _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
+      _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.high, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
       await _cam!.initialize();
       if (mounted) setState(() => _init = true);
       if (_aiEnabled) _startFaceDetection();
@@ -193,7 +219,7 @@ class _CameraPageState extends State<CameraPage> {
     if (mounted) setState(() => _init = false);
     _selectedCam = _selectedCam == 0 ? 1 : 0;
     await _cam?.dispose();
-    _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.medium, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
+    _cam = CameraController(_cameras[_selectedCam], ResolutionPreset.high, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
     await _cam!.initialize();
     if (mounted) setState(() => _init = true);
     if (_aiEnabled) _startFaceDetection();
@@ -365,9 +391,14 @@ class _CameraPageState extends State<CameraPage> {
         if (_faces.isNotEmpty && _selectedSticker == "None")
           Positioned(top: 70, left: 0, right: 0, child: Center(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Text("AI ON hai - Neeche se Sticker chuno 👇", style: TextStyle(color: Colors.white, fontSize: 12))))),
         Positioned(top: 20, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [_modeBtn("Reel"), _modeBtn("Video"), _modeBtn("Story")])),
+        // ✅ BEAUTY SLIDER - Ab Beauty dikhega aur badhega bhi
+        Positioned(bottom: 140, left: 20, right: 20, child: Column(children: [
+          Row(children: [const Icon(Icons.face_retouching_natural, color: Colors.white, size: 16), const SizedBox(width: 8), Text("Beauty ${( _beautyLevel * 100).toInt()}%", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))]),
+          Slider(value: _beautyLevel, min: 0, max: 1, activeColor: Colors.pink, inactiveColor: Colors.white24, onChanged: (v) => setState(() => _beautyLevel = v)),
+        ])),
         Positioned(bottom: 30, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
           GestureDetector(onTap: _pickGallery, child: const Column(children: [Icon(Icons.photo_library, color: Colors.white, size: 32), SizedBox(height: 4), Text("Gallery", style: TextStyle(color: Colors.white, fontSize: 12))])),
-          GestureDetector(onTap: _mode == "Story" ? _takePhoto : _toggleRec, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 4)), child: Container(padding: const EdgeInsets.all(30), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: Icon(_mode == "Story" ? Icons.camera_alt : Icons.videocam, size: 32, color: Colors.black)))),
+          GestureDetector(onTap: _mode == "Story" ? _takePhoto : _toggleRec, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 4)), child: Container(padding: const EdgeInsets.all(30), decoration: BoxDecoration(color: _isRec ? Colors.red : Colors.white, shape: BoxShape.circle), child: Icon(_mode == "Story" ? Icons.camera_alt : Icons.videocam, size: 32, color: Colors.black)))),
           Row(children: [
             _btn(Icons.face_retouching_natural, _filters[_selectedFilter]['name'] as String, () => _showSheet("Beauty Filters", _filters.map((e) => e['name'].toString()).toList(), _filters[_selectedFilter]['name'] as String, (v) => setState(() => _selectedFilter = _filters.indexWhere((e) => e['name'] == v)))),
             const SizedBox(width: 10),
