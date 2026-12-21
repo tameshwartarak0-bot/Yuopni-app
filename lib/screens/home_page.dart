@@ -8,12 +8,10 @@ import '../global.dart';
 import 'reel_page.dart';
 
 // ✅ FIX 3 - DATA BACHANE WALA FUNCTION
-// Cloudinary ka link aate hi usko chota kar dega
 String optimizeCloudinaryUrl(String url, {bool isVideo = false}) {
   if (url.isEmpty) return url;
   if (!url.contains('res.cloudinary.com')) return url;
-  if (url.contains('q_auto')) return url; // Pehle se fix hai to dobara mat lagao
-  // /upload/ ke baad transform lagao
+  if (url.contains('q_auto')) return url;
   if (isVideo) {
     return url.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_720,c_limit/');
   } else {
@@ -21,7 +19,6 @@ String optimizeCloudinaryUrl(String url, {bool isVideo = false}) {
   }
 }
 
-// Ek hi Video chalega - jo Screen me hai, uski ID yaha hogi
 ValueNotifier<String?> currentPlayingId = ValueNotifier<String?>(null);
 
 class HomePage extends StatelessWidget {
@@ -67,19 +64,19 @@ class HomePage extends StatelessWidget {
                 var docs = snapshot.data!.docs;
                 return ListView.builder(
                   addAutomaticKeepAlives: false,
-                  cacheExtent: 300, // ✅ FIX - 500 se 300 kiya, kam data preload hoga
+                  cacheExtent: 300,
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     var data = docs[i].data() as Map<String, dynamic>;
                     String videoUrlRaw = (data['videoUrl'] ?? data['mediaUrl'] ?? '').toString().trim();
                     String mediaUrlRaw = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
-                    String thumbUrlRaw = (data['thumbnail'] ?? data['imageUrl'] ?? mediaUrl).toString().trim();
+                    // ✅ FIX - Yaha mediaUrl ki jagah mediaUrlRaw kar diya, warna Error aata hai
+                    String thumbUrlRaw = (data['thumbnail'] ?? data['imageUrl'] ?? mediaUrlRaw).toString().trim();
 
                     bool isVideo = data['isVideo'] == true;
                     if (!isVideo && videoUrlRaw.toLowerCase().contains('.mp4')) isVideo = true;
                     if (isVideo && videoUrlRaw.isEmpty) isVideo = false;
 
-                    // ✅ FIX - Yaha URL ko chota karke bheja
                     String videoUrl = optimizeCloudinaryUrl(videoUrlRaw, isVideo: true);
                     String mediaUrl = optimizeCloudinaryUrl(mediaUrlRaw, isVideo: isVideo);
                     String thumbUrl = optimizeCloudinaryUrl(thumbUrlRaw, isVideo: false);
@@ -181,8 +178,6 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
           await _songPlayer.stop();
           await _songPlayer.setUrl(_currentSongUrl);
         }
-        // ✅ FIX 2 - SONG SYNC: Video jaha se chalega, Song wahi se chalega
-        // Dono ko ek saath play karo
         await _controller!.play();
         if (!_songPlayer.playing) {
           await _songPlayer.seek(Duration.zero);
@@ -289,8 +284,6 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
               ? const Icon(Icons.broken_image, color: Colors.white24)
               : _initialized
                   ? Stack(children: [
-                      // ✅ FIX 1 - FULL SCREEN: AspectRatio hataya, FittedBox + cover lagaya
-                      // Ab video pura box bharega, aadha nahi dikhega
                       SizedBox.expand(
                         child: FittedBox(
                           fit: BoxFit.cover,
