@@ -7,9 +7,19 @@ import 'package:share_plus/share_plus.dart';
 import '../global.dart';
 import 'login_page.dart';
 
-String optUrl(String u) {
-  if (!u.contains('res.cloudinary.com') || u.contains('q_auto')) return u;
-  return u.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_720,c_limit/');
+int _toInt(dynamic v) {
+  if (v is int) return v;
+  if (v is double) return v.toInt();
+  return int.tryParse(v.toString()) ?? 0;
+}
+
+// ✅ DATA SAVER - 540p + Low Quality + Song wali Reel ka Audio hi hata diya
+String optUrl(String u, {bool hasSong = false}) {
+  if (!u.contains('res.cloudinary.com')) return u;
+  if (u.contains('q_auto')) return u;
+  // hasSong = true hai to Video ka apna Audio bekaar hai, ac_none se Audio hi nahi aayega - 30% Data aur bachega
+  String audioPart = hasSong ? ",ac_none" : "";
+  return u.replaceFirst('/upload/', '/upload/q_auto:low,f_auto,w_540,c_limit$audioPart/');
 }
 
 String fmtCount(int n) {
@@ -65,17 +75,19 @@ class ReelItem extends StatefulWidget {
   @override State<ReelItem> createState() => _ReelItemState();
 }
 
-class _ReelItemState extends State<ReelItem> {
+class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin {
+  @override bool get wantKeepAlive => true;
   VideoPlayerController? _vc; final AudioPlayer _song = AudioPlayer();
   bool _init = false, _err = false, _liked = false, _popup = false;
   int _likes = 0; String _curSong = "";
   bool _viewCounted = false;
 
-  String get _vUrl => optUrl((widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim());
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
-  String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
-  int get _views => (widget.data['views'] ?? 0) is int ? (widget.data['views'] ?? 0) : int.tryParse((widget.data['views'] ?? "0").toString()) ?? 0;
   bool get _hasSong => _sUrl.isNotEmpty;
+  String get _vUrl => optUrl((widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim(), hasSong: _hasSong);
+  String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
+  int get _views => _toInt(widget.data['views']);
+  bool get _hasSongCheck => _sUrl.isNotEmpty;
 
   @override void initState() {
     super.initState();
@@ -98,7 +110,6 @@ class _ReelItemState extends State<ReelItem> {
     } catch (_) { if (mounted) setState(() => _err = true); }
   }
 
-  // ✅ VIEW COUNT - Reel chalte hi View +1, ek baar hi
   void _addView() {
     if (_viewCounted) return;
     _viewCounted = true;
@@ -109,7 +120,7 @@ class _ReelItemState extends State<ReelItem> {
     if (_vc == null || !mounted || pauseReelsNotifier.value || !widget.isActive || _popup) return;
     _addView();
     try {
-      if (_hasSong) {
+      if (_hasSongCheck) {
         await _vc!.setVolume(0);
         if (_curSong != _sUrl) { _curSong = _sUrl; await _song.stop(); await _song.setUrl(_sUrl); }
         if (!_vc!.value.isPlaying) await _vc!.play();
@@ -201,6 +212,7 @@ class _ReelItemState extends State<ReelItem> {
   }
 
   @override Widget build(BuildContext context) {
+    super.build(context);
     String uid2 = (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
     String cap = (widget.data['caption'] ?? widget.data['title'] ?? '').toString();
     String songName = (widget.data['songName'] ?? '').toString();
@@ -214,10 +226,7 @@ class _ReelItemState extends State<ReelItem> {
             child: SizedBox.expand(child: FittedBox(fit: BoxFit.cover, child: SizedBox(width: _vc!.value.size.width, height: _vc!.value.size.height, child: VideoPlayer(_vc!)))),
           )
         : const Center(child: CircularProgressIndicator(color: Colors.white)),
-
-      // ✅ VIEW COUNT - Upar Left me
       Positioned(top: 40, left: 15, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 5), Text("${fmtCount(_views)} views", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))]))),
-
       Positioned(bottom: 35, left: 15, right: 80, child: StreamBuilder<DocumentSnapshot>(stream: uid2.isNotEmpty ? FirebaseFirestore.instance.collection('users').doc(uid2).snapshots() : null, builder: (_, s) {
         String name = (widget.data['username'] ?? 'Yuopni User').toString(); String photo = uPhoto;
         if (s.hasData && s.data!.exists) { var u = s.data!.data() as Map<String, dynamic>?; name = (u?['username'] ?? name).toString(); photo = (u?['photoUrl'] ?? photo).toString(); }
@@ -229,7 +238,6 @@ class _ReelItemState extends State<ReelItem> {
           Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 14), const SizedBox(width: 5), Expanded(child: Text(songName.isNotEmpty && songName != "No Song" ? songName : 'Original audio - $name', maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)))]),
         ]);
       })),
-      // ✅ LIKE + COMMENT + VIEW + SHARE - Sab Count ke saath
       Positioned(right: 5, bottom: 90, child: Column(children: [
         IconButton(icon: Icon(_liked ? Icons.favorite : Icons.favorite_border, color: _liked ? Colors.red : Colors.white, size: 32), onPressed: _like),
         Text(fmtCount(_likes), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
