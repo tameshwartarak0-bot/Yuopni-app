@@ -6,8 +6,20 @@ import 'package:just_audio/just_audio.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import '../global.dart';
 import 'reel_page.dart';
-// ✅ FIX - import 'main_screen.dart'; HATA DIYA - yahi Circular Import Error de raha tha
-// pauseHomeNotifier / pauseReelsNotifier dono ab global.dart se aayenge
+
+// ✅ FIX 3 - DATA BACHANE WALA FUNCTION
+// Cloudinary ka link aate hi usko chota kar dega
+String optimizeCloudinaryUrl(String url, {bool isVideo = false}) {
+  if (url.isEmpty) return url;
+  if (!url.contains('res.cloudinary.com')) return url;
+  if (url.contains('q_auto')) return url; // Pehle se fix hai to dobara mat lagao
+  // /upload/ ke baad transform lagao
+  if (isVideo) {
+    return url.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_720,c_limit/');
+  } else {
+    return url.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_800,c_limit/');
+  }
+}
 
 // Ek hi Video chalega - jo Screen me hai, uski ID yaha hogi
 ValueNotifier<String?> currentPlayingId = ValueNotifier<String?>(null);
@@ -55,17 +67,24 @@ class HomePage extends StatelessWidget {
                 var docs = snapshot.data!.docs;
                 return ListView.builder(
                   addAutomaticKeepAlives: false,
-                  cacheExtent: 500,
+                  cacheExtent: 300, // ✅ FIX - 500 se 300 kiya, kam data preload hoga
                   itemCount: docs.length,
                   itemBuilder: (_, i) {
                     var data = docs[i].data() as Map<String, dynamic>;
-                    String videoUrl = (data['videoUrl'] ?? data['mediaUrl'] ?? '').toString().trim();
-                    String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
-                    String thumbUrl = (data['thumbnail'] ?? data['imageUrl'] ?? mediaUrl).toString().trim();
-                    if (thumbUrl.toLowerCase().contains('.mp4')) thumbUrl = "";
+                    String videoUrlRaw = (data['videoUrl'] ?? data['mediaUrl'] ?? '').toString().trim();
+                    String mediaUrlRaw = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
+                    String thumbUrlRaw = (data['thumbnail'] ?? data['imageUrl'] ?? mediaUrl).toString().trim();
+
                     bool isVideo = data['isVideo'] == true;
-                    if (!isVideo && videoUrl.toLowerCase().contains('.mp4')) isVideo = true;
-                    if (isVideo && videoUrl.isEmpty) isVideo = false;
+                    if (!isVideo && videoUrlRaw.toLowerCase().contains('.mp4')) isVideo = true;
+                    if (isVideo && videoUrlRaw.isEmpty) isVideo = false;
+
+                    // ✅ FIX - Yaha URL ko chota karke bheja
+                    String videoUrl = optimizeCloudinaryUrl(videoUrlRaw, isVideo: true);
+                    String mediaUrl = optimizeCloudinaryUrl(mediaUrlRaw, isVideo: isVideo);
+                    String thumbUrl = optimizeCloudinaryUrl(thumbUrlRaw, isVideo: false);
+                    if (thumbUrl.toLowerCase().contains('.mp4')) thumbUrl = "";
+
                     String title = (data['title'] ?? data['caption'] ?? '').toString();
                     String displayName = (data['username'] ?? 'User').toString();
                     if (displayName.contains('@')) displayName = 'User';
@@ -85,7 +104,7 @@ class HomePage extends StatelessWidget {
                         if (isVideo)
                           AutoPlayVideoCard(videoUrl: videoUrl, thumbUrl: thumbUrl, songUrl: songUrl, songName: songName, docs: docs, index: i, docId: docs[i].id)
                         else
-                          CachedNetworkImage(imageUrl: mediaUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 800),
+                          CachedNetworkImage(imageUrl: mediaUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 800, memCacheWidth: 800),
                         if (songName.isNotEmpty && songName != "No Song")
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -162,8 +181,13 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
           await _songPlayer.stop();
           await _songPlayer.setUrl(_currentSongUrl);
         }
+        // ✅ FIX 2 - SONG SYNC: Video jaha se chalega, Song wahi se chalega
+        // Dono ko ek saath play karo
         await _controller!.play();
-        if (!_songPlayer.playing) await _songPlayer.play();
+        if (!_songPlayer.playing) {
+          await _songPlayer.seek(Duration.zero);
+          await _songPlayer.play();
+        }
       } else {
         await _controller!.setVolume(1.0);
         await _songPlayer.stop();
@@ -265,11 +289,22 @@ class _AutoPlayVideoCardState extends State<AutoPlayVideoCard> {
               ? const Icon(Icons.broken_image, color: Colors.white24)
               : _initialized
                   ? Stack(children: [
-                      AspectRatio(aspectRatio: _controller!.value.aspectRatio, child: VideoPlayer(_controller!)),
+                      // ✅ FIX 1 - FULL SCREEN: AspectRatio hataya, FittedBox + cover lagaya
+                      // Ab video pura box bharega, aadha nahi dikhega
+                      SizedBox.expand(
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: SizedBox(
+                            width: _controller!.value.size.width,
+                            height: _controller!.value.size.height,
+                            child: VideoPlayer(_controller!),
+                          ),
+                        ),
+                      ),
                       if (_hasSong) const Positioned(top: 10, right: 10, child: Row(children: [Icon(Icons.music_note, color: Colors.white, size: 14), SizedBox(width: 4), Text("Song 🎵", style: TextStyle(color: Colors.white, fontSize: 11))])),
                     ])
                   : Stack(alignment: Alignment.center, children: [
-                      if (widget.thumbUrl.isNotEmpty) CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900])) else Container(height: 420, color: Colors.grey[900]),
+                      if (widget.thumbUrl.isNotEmpty) CachedNetworkImage(imageUrl: widget.thumbUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, memCacheWidth: 800, errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900])) else Container(height: 420, color: Colors.grey[900]),
                       const Positioned(bottom: 10, right: 10, child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 30)),
                       if (_isInitializing) const CircularProgressIndicator(color: Colors.white),
                     ]),
