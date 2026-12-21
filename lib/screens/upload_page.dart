@@ -164,7 +164,6 @@ class _UploadPageState extends State<UploadPage> {
     });
   }
 
-  // ✅ UPLOAD - Pehle Trim + Compress, fir Upload. Isse Data + Time dono bachega
   Future<void> _upload() async {
     if (_file == null || _titleCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Title aur file dono chahiye")));
@@ -173,17 +172,18 @@ class _UploadPageState extends State<UploadPage> {
     setState(() => _isCompressing = true);
     try {
       File file = _file!;
-      // 1. TRIM - Agar Reel hai aur Trim kiya hai to utna hi hissa lo
-      if (_isVideo && !_isLongVideo && _showTrimmer && _endValue > _startValue) {
-        try {
-          var trimmed = await VideoCompress.trimVideo(file.path, startTime: _startValue.toInt(), endTime: _endValue.toInt());
-          if (trimmed != null && trimmed.path != null) file = File(trimmed.path!);
-        } catch (_) {}
-      }
-      // 2. COMPRESS - Video ko Medium Quality me chota karo - 50MB -> 10MB
+      // ✅ TRIM + COMPRESS ek saath - Naye Version me trimVideo alag se nahi hai
       if (_isVideo) {
         try {
-          var compressed = await VideoCompress.compressVideo(file.path, quality: VideoQuality.MediumQuality, deleteOrigin: false, includeAudio: true);
+          bool doTrim = !_isLongVideo && _showTrimmer && _endValue > _startValue;
+          var compressed = await VideoCompress.compressVideo(
+            file.path,
+            quality: VideoQuality.MediumQuality,
+            deleteOrigin: false,
+            includeAudio: true,
+            startTime: doTrim ? _startValue.toInt() : null,
+            endTime: doTrim ? _endValue.toInt() : null,
+          );
           if (compressed != null && compressed.path != null) file = File(compressed.path!);
         } catch (_) {}
       }
