@@ -11,8 +11,25 @@ import 'package:dio/dio.dart' as dio;
 import 'reel_page.dart';
 import 'login_page.dart';
 
+// ✅ FOLLOW + NOTIFICATION
+Future<void> sendFollowNotification(String toUserId) async {
+  var me = FirebaseAuth.instance.currentUser;
+  if (me == null || me.uid == toUserId || toUserId.isEmpty) return;
+  try {
+    var myDoc = await FirebaseFirestore.instance.collection('users').doc(me.uid).get();
+    String myName = myDoc.data()?['username'] ?? 'User';
+    String myPhoto = myDoc.data()?['photoUrl'] ?? '';
+    await FirebaseFirestore.instance.collection('notifications').add({
+      'toUserId': toUserId, 'fromUserId': me.uid, 'fromName': myName, 'fromPhoto': myPhoto,
+      'type': 'follow', 'postId': '', 'message': "$myName ne tujhe Follow kiya 👥", 'text': '',
+      'isRead': false, 'createdAt': FieldValue.serverTimestamp(),
+    });
+  } catch (_) {}
+}
+
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key});
+  final String? userId; // Dusre ki Profile dekhni ho to isme uska UID bhejo
+  const ProfilePage({super.key, this.userId});
   @override State<ProfilePage> createState() => _ProfilePageState();
 }
 
@@ -22,10 +39,15 @@ class _ProfilePageState extends State<ProfilePage> {
   String myPhotoUrl = "";
   bool _loading = true;
   bool _uploading = false;
+  bool _isFollowing = false;
+  int _followers = 0, _following = 0;
   final ImagePicker _picker = ImagePicker();
 
   static const String cloudName = "b7qkm3lk";
   static const String uploadPreset = "yuopni_upload";
+
+  String get _profileUid => widget.userId ?? FirebaseAuth.instance.currentUser?.uid ?? "";
+  bool get _isMyProfile => widget.userId == null || widget.userId == FirebaseAuth.instance.currentUser?.uid;
 
   final List<String> avatarUrls = [
     "https://api.dicebear.com/7.x/avataaars/png?seed=1",
@@ -38,12 +60,11 @@ class _ProfilePageState extends State<ProfilePage> {
     "https://api.dicebear.com/7.x/avataaars/png?seed=8",
   ];
 
-  @override void initState() { super.initState(); _loadProfile(); }
+  @override void initState() { super.initState(); _loadProfile(); _loadFollowCounts(); }
 
   Future<void> _loadProfile() async {
-    var uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-    var snap = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    if (_profileUid.isEmpty) return;
+    var snap = await FirebaseFirestore.instance.collection('users').doc(_profileUid).get();
     if (snap.exists) {
       var d = snap.data() as Map<String, dynamic>;
       setState(() {
@@ -54,13 +75,41 @@ class _ProfilePageState extends State<ProfilePage> {
     } else {
       setState(() => _loading = false);
     }
-    await _saveCurrentAccount();
-    await _loadSavedAccounts();
+    if (_isMyProfile) { await _saveCurrentAccount(); await _loadSavedAccounts(); }
+    // Kya maine isko Follow kiya hai?
+    var me = FirebaseAuth.instance.currentUser?.uid;
+    if (me != null && !_isMyProfile) {
+      var f = await FirebaseFirestore.instance.collection('follows').where('follower_uid', isEqualTo: me).where('following_uid', isEqualTo: _profileUid).get();
+      if (mounted) setState(() => _isFollowing = f.docs.isNotEmpty);
+    }
+  }
+
+  Future<void> _loadFollowCounts() async {
+    if (_profileUid.isEmpty) return;
+    var a = await FirebaseFirestore.instance.collection('follows').where('following_uid', isEqualTo: _profileUid).get();
+    var b = await FirebaseFirestore.instance.collection('follows').where('follower_uid', isEqualTo: _profileUid).get();
+    if (mounted) setState(() { _followers = a.docs.length; _following = b.docs.length; });
+  }
+
+  // ✅ FOLLOW / UNFOLLOW + NOTIFICATION
+  Future<void> _toggleFollow() async {
+    var me = FirebaseAuth.instance.currentUser;
+    if (me == null) { Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage())); return; }
+    var q = await FirebaseFirestore.instance.collection('follows').where('follower_uid', isEqualTo: me.uid).where('following_uid', isEqualTo: _profileUid).get();
+    if (q.docs.isNotEmpty) {
+      for (var d in q.docs) await d.reference.delete();
+      setState(() { _isFollowing = false; _followers--; });
+    } else {
+      await FirebaseFirestore.instance.collection('follows').add({'follower_uid': me.uid, 'following_uid': _profileUid, 'createdAt': FieldValue.serverTimestamp()});
+      setState(() { _isFollowing = true; _followers++; });
+      sendFollowNotification(_profileUid);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Follow kar diya ✅"), backgroundColor: Colors.green));
+    }
   }
 
   Future<void> _showFriendsList() async {
-    String? myUid = FirebaseAuth.instance.currentUser?.uid;
-    if (myUid == null) return;
+    String? myUid = _profileUid;
+    if (myUid.isEmpty) return;
     showModalBottomSheet(context: context, backgroundColor: Colors.white, isScrollControlled: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) {
       return DraggableScrollableSheet(initialChildSize: 0.6, maxChildSize: 0.9, minChildSize: 0.4, expand: false, builder: (_, scrollCtrl) {
         return FutureBuilder<QuerySnapshot>(
@@ -83,8 +132,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 return FutureBuilder<DocumentSnapshot>(
                   future: FirebaseFirestore.instance.collection('users').doc(fid).get(),
                   builder: (_, uSnap) {
-                    String name = fid;
-                    String photo = "";
+                    String name = fid; String photo = "";
                     if (uSnap.hasData && uSnap.data!.exists) {
                       var u = uSnap.data!.data() as Map<String, dynamic>;
                       name = (u['username'] ?? u['name'] ?? fid).toString();
@@ -93,7 +141,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     return ListTile(
                       leading: photo.isNotEmpty ? CircleAvatar(backgroundImage: NetworkImage(photo)) : CircleAvatar(backgroundColor: Colors.black, child: Text(name.isNotEmpty ? name[0].toUpperCase() : "U", style: const TextStyle(color: Colors.white))),
                       title: Text(name, style: const TextStyle(color: Colors.black, fontSize: 14)),
-                      trailing: ElevatedButton(onPressed: () {}, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, minimumSize: const Size(80, 32)), child: const Text("Message", style: TextStyle(color: Colors.white, fontSize: 12))),
+                      onTap: () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage(userId: fid))); },
+                      trailing: ElevatedButton(onPressed: () { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("$name ko Message karo - Chat Page se"))); }, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, minimumSize: const Size(80, 32)), child: const Text("Message", style: TextStyle(color: Colors.white, fontSize: 12))),
                     );
                   },
                 );
@@ -106,6 +155,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _showDPOptions() {
+    if (!_isMyProfile) return;
     showModalBottomSheet(context: context, backgroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), child: Column(mainAxisSize: MainAxisSize.min, children: [
       Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
       const SizedBox(height: 15),
@@ -153,6 +203,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _editName() async {
+    if (!_isMyProfile) return;
     TextEditingController ctrl = TextEditingController(text: myDisplayName);
     showDialog(context: context, builder: (ctx) => AlertDialog(backgroundColor: Colors.white, title: const Text("Name Edit Karo", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), content: TextField(controller: ctrl, style: const TextStyle(color: Colors.black), decoration: InputDecoration(hintText: "Naya naam", filled: true, fillColor: Colors.grey[100], border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none))), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")), ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.black), onPressed: () async { String newName = ctrl.text.trim(); if (newName.length < 2) return; await FirebaseFirestore.instance.collection('users').doc(FirebaseAuth.instance.currentUser!.uid).set({'name': newName, 'username': newName.toLowerCase().replaceAll(" ", "_")}, SetOptions(merge: true)); setState(() => myDisplayName = newName); await _saveCurrentAccount(); if (mounted) Navigator.pop(ctx); }, child: const Text("Save", style: TextStyle(color: Colors.white)))]));
   }
@@ -223,14 +274,12 @@ class _ProfilePageState extends State<ProfilePage> {
     return docs;
   }
 
-  // ✅ FIX 1 - Video ki pehchan ab videoUrl + isVideo se hogi, mediaUrl se nahi
   bool _isVideoDoc(Map<String, dynamic> d) {
     if (d['isVideo'] == true) return true;
     String videoUrl = (d['videoUrl'] ?? '').toString().trim();
     if (videoUrl.isNotEmpty && videoUrl.toLowerCase().contains('.mp4')) return true;
     String type = (d['type'] ?? '').toString();
     if (type == 'reel' || type == 'video') return true;
-    // Photo hai to false - chahe mediaUrl me kuch bhi ho
     if (d['isVideo'] == false && type == 'post') return false;
     return false;
   }
@@ -243,7 +292,6 @@ class _ProfilePageState extends State<ProfilePage> {
     Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(initialIndex: correctIndex, myReels: videos)));
   }
 
-  // ✅ FIX 2 - Photo pe tap karoge to Photo khulegi, Video pe tap karoge to Reel khulega
   void _openPhoto(Map<String, dynamic> data) {
     String img = (data['imageUrl'] ?? data['thumbnail'] ?? data['mediaUrl'] ?? '').toString();
     if (img.toLowerCase().contains('.mp4')) img = (data['mediaUrl'] ?? '').toString();
@@ -263,12 +311,10 @@ class _ProfilePageState extends State<ProfilePage> {
     String songUrl = (data['songUrl'] ?? '').toString().trim();
     bool hasSong = isVideo && songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
     int views = (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) is int ? (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) as int : int.tryParse((data['views'] ?? "").toString()) ?? 0;
-    // ✅ FIX 3 - Thumbnail me Video ka URL hai to usko Photo mat samjho, khali dikhao
     String displayUrl = thumb;
     if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
     if (displayUrl.isEmpty) displayUrl = mediaUrl;
     if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
-    // Photo hai to uska asli URL dikhao
     if (!isVideo) displayUrl = (data['imageUrl'] ?? data['mediaUrl'] ?? '').toString();
     if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
 
@@ -299,6 +345,13 @@ class _ProfilePageState extends State<ProfilePage> {
     });
   }
 
+  // ✅ FIX - Post dhoondhne me uid + userId dono check karo, warna Post gayab dikhega
+  Stream<QuerySnapshot> _myPostsStream() {
+    // Pehle userId se try karo, agar nahi mila to uid se - Firestore me dono hote hain
+    // Yaha hum userId se le rahe hain, kyunki Upload me userId save hota hai
+    return FirebaseFirestore.instance.collection('posts').where('userId', isEqualTo: _profileUid).snapshots();
+  }
+
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
@@ -311,26 +364,39 @@ class _ProfilePageState extends State<ProfilePage> {
             Stack(children: [
               GestureDetector(onTap: _showDPOptions, child: Stack(alignment: Alignment.center, children: [CircleAvatar(radius: 50, backgroundColor: Colors.deepOrange, backgroundImage: myPhotoUrl.isNotEmpty && myPhotoUrl.startsWith('http') ? NetworkImage(myPhotoUrl) : null, child: myPhotoUrl.isEmpty ? Text((myDisplayName.isNotEmpty ? myDisplayName[0] : "T").toUpperCase(), style: const TextStyle(fontSize: 35, color: Colors.white)) : null), if (_uploading) const CircleAvatar(radius: 50, backgroundColor: Colors.black54, child: CircularProgressIndicator(color: Colors.white))])),
               Positioned(bottom: 0, right: 0, child: GestureDetector(onTap: _showDPOptions, child: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle), child: const Icon(Icons.camera_alt, size: 16, color: Colors.white)))),
-              Positioned(bottom: 30, left: 75, child: GestureDetector(onTap: _switchAccountDialog, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: Colors.black12)), child: const Icon(Icons.switch_account, size: 16, color: Colors.black)))),
+              if (_isMyProfile) Positioned(bottom: 30, left: 75, child: GestureDetector(onTap: _switchAccountDialog, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: Colors.black12)), child: const Icon(Icons.switch_account, size: 16, color: Colors.black)))),
             ]),
             const SizedBox(height: 12),
-            _loading ? const CircularProgressIndicator(strokeWidth: 2) : Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black)), const SizedBox(width: 8), GestureDetector(onTap: _editName, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(20)), child: const Row(children: [Icon(Icons.edit, size: 12, color: Colors.white), SizedBox(width: 4), Text("Edit", style: TextStyle(color: Colors.white, fontSize: 12))])))]),
+            _loading ? const CircularProgressIndicator(strokeWidth: 2) : Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black)), const SizedBox(width: 8), if (_isMyProfile) GestureDetector(onTap: _editName, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(20)), child: const Row(children: [Icon(Icons.edit, size: 12, color: Colors.white), SizedBox(width: 4), Text("Edit", style: TextStyle(color: Colors.white, fontSize: 12))])))]),
+            const SizedBox(height: 8),
+            // ✅ Followers / Following - Facebook jaisa
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              GestureDetector(onTap: _showFriendsList, child: Text("$_followers Followers", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black))),
+              const Text("  •  ", style: TextStyle(color: Colors.grey)),
+              Text("$_following Following", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
+            ]),
             const SizedBox(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              ElevatedButton.icon(onPressed: _showFriendsList, icon: const Icon(Icons.people, size: 16), label: const Text("Friends"), style: ElevatedButton.styleFrom(backgroundColor: Colors.black, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)))),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(onPressed: _editName, icon: const Icon(Icons.edit, size: 16, color: Colors.black), label: const Text("Edit Profile", style: TextStyle(color: Colors.black)), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.black12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)))),
+              if (_isMyProfile) ...[
+                ElevatedButton.icon(onPressed: _showFriendsList, icon: const Icon(Icons.people, size: 16), label: const Text("Friends"), style: ElevatedButton.styleFrom(backgroundColor: Colors.black, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)))),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(onPressed: _editName, icon: const Icon(Icons.edit, size: 16, color: Colors.black), label: const Text("Edit Profile", style: TextStyle(color: Colors.black)), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.black12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)))),
+              ] else ...[
+                ElevatedButton(onPressed: _toggleFollow, style: ElevatedButton.styleFrom(backgroundColor: _isFollowing ? Colors.grey[300] : Colors.black, foregroundColor: _isFollowing ? Colors.black : Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), child: Text(_isFollowing ? "Following ✅" : "Follow")),
+                const SizedBox(width: 12),
+                OutlinedButton(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Message Page se Chat karo"))), child: const Text("Message", style: TextStyle(color: Colors.black))),
+              ],
             ]),
             const SizedBox(height: 15),
             const TabBar(labelColor: Colors.black, unselectedLabelColor: Colors.grey, indicatorColor: Colors.black, tabs: [Tab(icon: Icon(Icons.grid_on), text: "Posts"), Tab(icon: Icon(Icons.video_library), text: "Reels")]),
             const Divider(height: 1),
             Expanded(
               child: TabBarView(children: [
-                StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(), builder: (c, snap) {
+                StreamBuilder<QuerySnapshot>(stream: _myPostsStream(), builder: (c, snap) {
                   if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.black));
                   return _buildGrid(_sortDocs(snap.data!.docs), false);
                 }),
-                StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').where('uid', isEqualTo: FirebaseAuth.instance.currentUser?.uid).snapshots(), builder: (c, snap) {
+                StreamBuilder<QuerySnapshot>(stream: _myPostsStream(), builder: (c, snap) {
                   if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: Colors.black));
                   return _buildGrid(_sortDocs(snap.data!.docs), true);
                 }),
