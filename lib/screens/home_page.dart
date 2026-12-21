@@ -14,34 +14,11 @@ String optUrl(String u, {bool isVideo = false}) {
   return u.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_800,c_limit/');
 }
 
-// ✅ NOTIFICATION FUNCTION - Yahi sab jagah se chalega
-Future<void> sendNotification({required String toUserId, required String type, required String postId, String text = ""}) async {
-  var me = FirebaseAuth.instance.currentUser;
-  if (me == null) return;
-  if (me.uid == toUserId) return; // Khud ko Notification nahi
-  if (toUserId.isEmpty) return;
-  try {
-    var myDoc = await FirebaseFirestore.instance.collection('users').doc(me.uid).get();
-    String myName = myDoc.data()?['username'] ?? 'User';
-    String myPhoto = myDoc.data()?['photoUrl'] ?? '';
-    String msg = "";
-    if (type == 'like') msg = "$myName ne teri Post ko Like kiya ❤️";
-    if (type == 'comment') msg = "$myName ne Comment kiya: $text";
-    if (type == 'share') msg = "$myName ne teri Post Share ki 🔥";
-    if (type == 'follow') msg = "$myName ne tujhe Follow kiya";
-    await FirebaseFirestore.instance.collection('notifications').add({
-      'toUserId': toUserId,
-      'fromUserId': me.uid,
-      'fromName': myName,
-      'fromPhoto': myPhoto,
-      'type': type,
-      'postId': postId,
-      'message': msg,
-      'text': text,
-      'isRead': false,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-  } catch (_) {}
+// ✅ COUNT FORMAT - 1200 -> 1.2K, 1500000 -> 1.5M
+String fmtCount(int n) {
+  if (n >= 1000000) return "${(n / 1000000).toStringAsFixed(1)}M";
+  if (n >= 1000) return "${(n / 1000).toStringAsFixed(1)}K";
+  return "$n";
 }
 
 class HomePage extends StatelessWidget {
@@ -104,12 +81,14 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
   bool _isPlaying = false, _init = false, _loading = false, _liked = false;
   int _likes = 0; String _curSong = "";
   bool _showComments = false;
+  bool _viewCounted = false;
 
   String get _vUrl => optUrl((widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim(), isVideo: true);
   String get _mUrl => optUrl((widget.data['mediaUrl'] ?? widget.data['videoUrl'] ?? '').toString().trim(), isVideo: false);
   String get _thumb => optUrl((widget.data['thumbnail'] ?? widget.data['imageUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim(), isVideo: false);
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
   String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
+  int get _views => (widget.data['views'] ?? 0) is int ? (widget.data['views'] ?? 0) : int.tryParse((widget.data['views'] ?? "0").toString()) ?? 0;
   bool get _isVideo {
     bool v = widget.data['isVideo'] == true;
     if (!v && _vUrl.toLowerCase().contains('.mp4')) v = true;
@@ -134,6 +113,13 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
     return true;
   }
 
+  // ✅ VIEW COUNT - Video chalte hi View +1, ek baar hi
+  void _addView() {
+    if (_viewCounted) return;
+    _viewCounted = true;
+    FirebaseFirestore.instance.collection('posts').doc(widget.docId).update({'views': FieldValue.increment(1)}).catchError((_) {});
+  }
+
   Future<void> _toggleVideo() async {
     if (!_isVideo) return;
     if (_vc == null) {
@@ -149,6 +135,7 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
       await _vc!.pause(); await _song.pause();
       setState(() => _isPlaying = false);
     } else {
+      _addView(); // ✅ Yaha View badhega
       if (_sUrl.isNotEmpty) {
         await _vc!.setVolume(0);
         if (_curSong != _sUrl) { _curSong = _sUrl; await _song.stop(); await _song.setUrl(_sUrl); }
@@ -160,7 +147,6 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
     }
   }
 
-  // ✅ LIKE + NOTIFICATION - Like karte hi Owner ko jayega
   void _like() {
     if (!_login()) return;
     var uid = FirebaseAuth.instance.currentUser!.uid;
@@ -170,7 +156,6 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
     if (_liked) sendNotification(toUserId: _ownerId, type: 'like', postId: widget.docId);
   }
 
-  // ✅ SHARE + NOTIFICATION - Share karte hi Owner ko jayega
   void _openReel() {
     _vc?.pause(); _song.pause();
     sendNotification(toUserId: _ownerId, type: 'share', postId: widget.docId);
@@ -218,18 +203,31 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
                   if (!_isPlaying && !_loading)
                     Container(decoration: const BoxDecoration(color: Colors.black38, shape: BoxShape.circle), padding: const EdgeInsets.all(10), child: const Icon(Icons.play_arrow, color: Colors.white, size: 40)),
                   if (_isPlaying) const Positioned(top: 10, right: 10, child: Icon(Icons.volume_up, color: Colors.white, size: 20)),
+                  // ✅ VIEW COUNT - Video ke upar dikhega
+                  Positioned(bottom: 8, left: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)), child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 4), Text("${fmtCount(_views)} views", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))]))),
                 ])
               : CachedNetworkImage(imageUrl: _mUrl, width: double.infinity, fit: BoxFit.cover, memCacheHeight: 800, memCacheWidth: 800),
           ),
         ),
+        // ✅ LIKE + VIEW + COMMENT COUNT - Facebook jaisa
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(children: [
             const CircleAvatar(radius: 10, backgroundColor: Colors.blue, child: Icon(Icons.thumb_up, color: Colors.white, size: 12)),
             const SizedBox(width: 6),
-            Text("$_likes likes", style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            Text("${fmtCount(_likes)} likes", style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            const SizedBox(width: 10),
+            const Icon(Icons.visibility, color: Colors.white54, size: 14),
+            const SizedBox(width: 4),
+            Text("${fmtCount(_views)} views", style: const TextStyle(color: Colors.white70, fontSize: 13)),
             const Spacer(),
-            GestureDetector(onTap: () => setState(() => _showComments = !_showComments), child: const Text("Comments", style: TextStyle(color: Colors.white70, fontSize: 13))),
+            StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance.collection('posts').doc(widget.docId).collection('comments').snapshots(),
+              builder: (_, snap) {
+                int cCount = snap.hasData ? snap.data!.docs.length : 0;
+                return GestureDetector(onTap: () => setState(() => _showComments = !_showComments), child: Text("${fmtCount(cCount)} Comments", style: const TextStyle(color: Colors.white70, fontSize: 13)));
+              },
+            ),
           ]),
         ),
         const Divider(height: 1, color: Colors.white12),
@@ -277,7 +275,6 @@ class _CommentBox extends StatelessWidget {
             String name = doc.data()?['username'] ?? 'User';
             String txt = c.text.trim();
             await FirebaseFirestore.instance.collection('posts').doc(postId).collection('comments').add({'text': txt, 'username': name, 'createdAt': FieldValue.serverTimestamp()});
-            // ✅ COMMENT + NOTIFICATION - Comment karte hi Owner ko jayega
             sendNotification(toUserId: ownerId, type: 'comment', postId: postId, text: txt);
             c.clear();
           }),
