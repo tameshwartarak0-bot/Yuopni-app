@@ -3,7 +3,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:dio/dio.dart' as dio;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:video_compress/video_compress.dart';
 import '../global.dart';
 
 class UploadService {
@@ -25,17 +24,14 @@ class UploadService {
     } catch (_) {}
   }
 
-  // ✅ Cloudinary Video se Thumbnail banane ke liye - Video ka 1st second ki Photo
   static String _videoThumb(String videoUrl) {
     try {
-      // https://.../video/upload/v123/abc.mp4 -> https://.../video/upload/so_1,w_540/abc.jpg
-      String t = videoUrl.replaceFirst('/upload/', '/upload/so_1,w_540/');
+      String t = videoUrl.replaceFirst('/upload/', '/upload/so_1,w_540,q_auto,f_auto/');
       if (t.contains('.mp4')) t = t.substring(0, t.lastIndexOf('.mp4')) + '.jpg';
       return t;
     } catch (_) { return videoUrl; }
   }
 
-  // Ye Background me chalega - Page band bhi ho gaya to rukega nahi
   static Future<void> startUpload({
     required File file,
     required bool isVideo,
@@ -51,14 +47,18 @@ class UploadService {
     await init();
     await _updateNotif(0, "Starting...");
     try {
+      // ✅ FIX - Yaha dobara Compress NAHI karenge.
+      // UploadPage me pehle hi Trim + Compress ho chuka hai.
+      // Dobara Compress karne se Quality kharab hoti thi aur Data/Time double lagta tha.
       File fileToUpload = file;
+
+      // Safety: Agar kisi wajah se bada file aa gaya (30MB se bada) to hi Upload rok do, bada file mat bhejo
       if (isVideo) {
-        await _updateNotif(5, "Compressing...");
-        try {
-          var quality = file.lengthSync() > 30 * 1024 * 1024 ? VideoQuality.LowQuality : VideoQuality.MediumQuality;
-          final info = await VideoCompress.compressVideo(file.path, quality: quality, deleteOrigin: false, includeAudio: true);
-          if (info != null && info.path != null) fileToUpload = File(info.path!);
-        } catch (_) {}
+        int size = 0;
+        try { size = await fileToUpload.length(); } catch (_) {}
+        if (size > 60 * 1024 * 1024) {
+          throw "Video bahut bada hai (60MB+), chota Video chuno";
+        }
       }
 
       dio.Dio dioClient = dio.Dio();
@@ -69,6 +69,9 @@ class UploadService {
       dio.FormData formData = dio.FormData.fromMap({
         'upload_preset': uploadPreset,
         'file': await dio.MultipartFile.fromFile(fileToUpload.path),
+        // ✅ Cloudinary pe hi chota Version bana do - Phone ko dobara mehnat nahi karni padegi
+        if (isVideo) 'eager': 'q_auto:low,f_auto,w_540,ac_none',
+        if (isVideo) 'eager_async': 'true',
       });
 
       var res = await dioClient.post(
@@ -88,13 +91,10 @@ class UploadService {
 
       await _updateNotif(95, "Saving...");
 
-      // ✅ FIX - Sabse important - Video / Photo ko alag-alag sahi se save karo
       String finalSongName = (songName == "No Song") ? "No Song" : songName;
       String finalSongUrl = (songName == "No Song") ? "" : songUrl.trim();
       if (finalSongUrl == " ") finalSongUrl = "";
 
-      // Video hai to videoUrl me Video, thumbnail me uski Photo
-      // Photo hai to videoUrl khali, imageUrl + thumbnail me Photo
       String finalVideoUrl = isVideo ? url : "";
       String finalMediaUrl = url;
       String finalImageUrl = isVideo ? _videoThumb(url) : url;
@@ -120,7 +120,7 @@ class UploadService {
         'likes': [], 'views': 0, 'views_count': 0, 'viewsCount': 0, 'likes_count': 0, 'comments_count': 0,
         'docId': docId, 'shareLink': "https://yuopni.com/video?id=$docId",
         'type': isVideo ? (isLongVideo ? 'video' : 'reel') : 'post',
-        'compressed': true, 'quality': '480p',
+        'compressed': true, 'quality': '540p',
       });
 
       await _notif.show(0, 'Yuopni - Upload ho gaya ✅', title, const NotificationDetails(android: AndroidNotificationDetails('yuopni_upload', 'Yuopni Uploads', importance: Importance.high, autoCancel: true)));
