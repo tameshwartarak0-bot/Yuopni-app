@@ -8,27 +8,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dio/dio.dart' as dio;
+import '../global.dart';
 import 'reel_page.dart';
 import 'login_page.dart';
 
-// ✅ FOLLOW + NOTIFICATION
-Future<void> sendFollowNotification(String toUserId) async {
-  var me = FirebaseAuth.instance.currentUser;
-  if (me == null || me.uid == toUserId || toUserId.isEmpty) return;
-  try {
-    var myDoc = await FirebaseFirestore.instance.collection('users').doc(me.uid).get();
-    String myName = myDoc.data()?['username'] ?? 'User';
-    String myPhoto = myDoc.data()?['photoUrl'] ?? '';
-    await FirebaseFirestore.instance.collection('notifications').add({
-      'toUserId': toUserId, 'fromUserId': me.uid, 'fromName': myName, 'fromPhoto': myPhoto,
-      'type': 'follow', 'postId': '', 'message': "$myName ne tujhe Follow kiya 👥", 'text': '',
-      'isRead': false, 'createdAt': FieldValue.serverTimestamp(),
-    });
-  } catch (_) {}
+String fmtCount(int n) {
+  if (n >= 1000000) return "${(n / 1000000).toStringAsFixed(1)}M";
+  if (n >= 1000) return "${(n / 1000).toStringAsFixed(1)}K";
+  return "$n";
 }
 
 class ProfilePage extends StatefulWidget {
-  final String? userId; // Dusre ki Profile dekhni ho to isme uska UID bhejo
+  final String? userId;
   const ProfilePage({super.key, this.userId});
   @override State<ProfilePage> createState() => _ProfilePageState();
 }
@@ -41,6 +32,7 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _uploading = false;
   bool _isFollowing = false;
   int _followers = 0, _following = 0;
+  int _totalLikes = 0, _totalViews = 0;
   final ImagePicker _picker = ImagePicker();
 
   static const String cloudName = "b7qkm3lk";
@@ -60,7 +52,7 @@ class _ProfilePageState extends State<ProfilePage> {
     "https://api.dicebear.com/7.x/avataaars/png?seed=8",
   ];
 
-  @override void initState() { super.initState(); _loadProfile(); _loadFollowCounts(); }
+  @override void initState() { super.initState(); _loadProfile(); _loadFollowCounts(); _loadTotalCounts(); }
 
   Future<void> _loadProfile() async {
     if (_profileUid.isEmpty) return;
@@ -76,7 +68,6 @@ class _ProfilePageState extends State<ProfilePage> {
       setState(() => _loading = false);
     }
     if (_isMyProfile) { await _saveCurrentAccount(); await _loadSavedAccounts(); }
-    // Kya maine isko Follow kiya hai?
     var me = FirebaseAuth.instance.currentUser?.uid;
     if (me != null && !_isMyProfile) {
       var f = await FirebaseFirestore.instance.collection('follows').where('follower_uid', isEqualTo: me).where('following_uid', isEqualTo: _profileUid).get();
@@ -91,7 +82,19 @@ class _ProfilePageState extends State<ProfilePage> {
     if (mounted) setState(() { _followers = a.docs.length; _following = b.docs.length; });
   }
 
-  // ✅ FOLLOW / UNFOLLOW + NOTIFICATION
+  // ✅ TOTAL COUNT - Saari Post ka Like + View jod ke dikhayenge
+  Future<void> _loadTotalCounts() async {
+    if (_profileUid.isEmpty) return;
+    var snap = await FirebaseFirestore.instance.collection('posts').where('userId', isEqualTo: _profileUid).get();
+    int l = 0, v = 0;
+    for (var d in snap.docs) {
+      var m = d.data() as Map<String, dynamic>;
+      l += (m['likes'] as List?)?.length ?? 0;
+      v += (m['views'] ?? 0) is int ? (m['views'] ?? 0) : int.tryParse((m['views'] ?? "0").toString()) ?? 0;
+    }
+    if (mounted) setState(() { _totalLikes = l; _totalViews = v; });
+  }
+
   Future<void> _toggleFollow() async {
     var me = FirebaseAuth.instance.currentUser;
     if (me == null) { Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage())); return; }
@@ -102,7 +105,8 @@ class _ProfilePageState extends State<ProfilePage> {
     } else {
       await FirebaseFirestore.instance.collection('follows').add({'follower_uid': me.uid, 'following_uid': _profileUid, 'createdAt': FieldValue.serverTimestamp()});
       setState(() { _isFollowing = true; _followers++; });
-      sendFollowNotification(_profileUid);
+      // ✅ Ab global wala Function chalega, duplicate nahi
+      sendNotification(toUserId: _profileUid, type: 'follow', postId: '');
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Follow kar diya ✅"), backgroundColor: Colors.green));
     }
   }
@@ -292,25 +296,35 @@ class _ProfilePageState extends State<ProfilePage> {
     Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(initialIndex: correctIndex, myReels: videos)));
   }
 
-  void _openPhoto(Map<String, dynamic> data) {
+  void _openPhoto(Map<String, dynamic> data, String docId) {
     String img = (data['imageUrl'] ?? data['thumbnail'] ?? data['mediaUrl'] ?? '').toString();
     if (img.toLowerCase().contains('.mp4')) img = (data['mediaUrl'] ?? '').toString();
     String title = (data['title'] ?? '').toString();
+    int likes = (data['likes'] as List?)?.length ?? 0;
+    int views = (data['views'] ?? 0) is int ? (data['views'] ?? 0) : int.tryParse((data['views'] ?? "0").toString()) ?? 0;
     showDialog(context: context, builder: (_) => Dialog(backgroundColor: Colors.black, insetPadding: const EdgeInsets.all(10), child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (img.isNotEmpty && img.startsWith('http')) CachedNetworkImage(imageUrl: img, fit: BoxFit.contain),
       if (title.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(title, style: const TextStyle(color: Colors.white))),
+      // ✅ Photo pe bhi Count dikhega
+      Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.favorite, color: Colors.red, size: 16), const SizedBox(width: 4), Text(fmtCount(likes), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 16), const Icon(Icons.visibility, color: Colors.white, size: 16), const SizedBox(width: 4), Text(fmtCount(views), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 16), const Icon(Icons.comment, color: Colors.white, size: 16), const SizedBox(width: 4),
+        StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').doc(docId).collection('comments').snapshots(), builder: (_, s) => Text(fmtCount(s.hasData ? s.data!.docs.length : 0), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+      ])),
       TextButton(onPressed: () => Navigator.pop(context), child: const Text("Band karo", style: TextStyle(color: Colors.white))),
     ])));
   }
 
-  Widget _buildReelItem(Map<String, dynamic> data) {
+  Widget _buildReelItem(Map<String, dynamic> data, String docId) {
     bool isVideo = _isVideoDoc(data);
     String thumb = (data['thumbnail'] ?? data['imageUrl'] ?? '').toString().trim();
     String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
     String songName = (data['songName'] ?? '').toString();
     String songUrl = (data['songUrl'] ?? '').toString().trim();
     bool hasSong = isVideo && songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
-    int views = (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) is int ? (data['views'] ?? data['views_count'] ?? data['viewsCount'] ?? 0) as int : int.tryParse((data['views'] ?? "").toString()) ?? 0;
+    int views = (data['views'] ?? 0) is int ? (data['views'] ?? 0) : int.tryParse((data['views'] ?? "0").toString()) ?? 0;
+    int likes = (data['likes'] as List?)?.length ?? 0;
     String displayUrl = thumb;
     if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
     if (displayUrl.isEmpty) displayUrl = mediaUrl;
@@ -323,14 +337,14 @@ class _ProfilePageState extends State<ProfilePage> {
       Positioned(bottom: 0, left: 0, right: 0, child: Container(height: 50, decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])))),
       if (isVideo) const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
       if (hasSong) Positioned(top: 5, right: 5, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14))),
-      Positioned(bottom: 5, left: 5, child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 3), Text(_formatViews(views), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))])),
+      // ✅ LIKE + VIEW + COMMENT COUNT - Har Post pe
+      Positioned(bottom: 5, left: 5, right: 5, child: Row(children: [
+        const Icon(Icons.favorite, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(likes), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 8), const Icon(Icons.visibility, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(views), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+        const Spacer(),
+        StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').doc(docId).collection('comments').snapshots(), builder: (_, s) => Row(children: [const Icon(Icons.comment, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(s.hasData ? s.data!.docs.length : 0), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))])),
+      ])),
     ]);
-  }
-
-  String _formatViews(int views) {
-    if (views >= 1000000) return "${(views / 1000000).toStringAsFixed(1)}M";
-    if (views >= 1000) return "${(views / 1000).toStringAsFixed(1)}K";
-    return views.toString();
   }
 
   Widget _buildGrid(List<QueryDocumentSnapshot> docs, bool onlyVideos) {
@@ -339,16 +353,13 @@ class _ProfilePageState extends State<ProfilePage> {
     return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: list.length, itemBuilder: (_, i) {
       var d = list[i].data() as Map<String, dynamic>;
       return GestureDetector(onTap: () {
-        if (!_isVideoDoc(d)) { _openPhoto(d); return; }
+        if (!_isVideoDoc(d)) { _openPhoto(d, list[i].id); return; }
         _openReel(list, i);
-      }, child: _buildReelItem(d));
+      }, child: _buildReelItem(d, list[i].id));
     });
   }
 
-  // ✅ FIX - Post dhoondhne me uid + userId dono check karo, warna Post gayab dikhega
   Stream<QuerySnapshot> _myPostsStream() {
-    // Pehle userId se try karo, agar nahi mila to uid se - Firestore me dono hote hain
-    // Yaha hum userId se le rahe hain, kyunki Upload me userId save hota hai
     return FirebaseFirestore.instance.collection('posts').where('userId', isEqualTo: _profileUid).snapshots();
   }
 
@@ -369,11 +380,16 @@ class _ProfilePageState extends State<ProfilePage> {
             const SizedBox(height: 12),
             _loading ? const CircularProgressIndicator(strokeWidth: 2) : Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black)), const SizedBox(width: 8), if (_isMyProfile) GestureDetector(onTap: _editName, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(20)), child: const Row(children: [Icon(Icons.edit, size: 12, color: Colors.white), SizedBox(width: 4), Text("Edit", style: TextStyle(color: Colors.white, fontSize: 12))])))]),
             const SizedBox(height: 8),
-            // ✅ Followers / Following - Facebook jaisa
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               GestureDetector(onTap: _showFriendsList, child: Text("$_followers Followers", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black))),
               const Text("  •  ", style: TextStyle(color: Colors.grey)),
               Text("$_following Following", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
+            ]),
+            // ✅ TOTAL LIKE + VIEW - Profile ke upar hi dikhega
+            const SizedBox(height: 6),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.favorite, color: Colors.red, size: 16), const SizedBox(width: 4), Text("${fmtCount(_totalLikes)} Likes", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13)),
+              const SizedBox(width: 16), const Icon(Icons.visibility, color: Colors.black, size: 16), const SizedBox(width: 4), Text("${fmtCount(_totalViews)} Views", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13)),
             ]),
             const SizedBox(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
