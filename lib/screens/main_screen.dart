@@ -10,10 +10,6 @@ import '../widgets/create_sheet.dart';
 import 'search_page.dart';
 import 'notification_page.dart';
 
-// ✅ FIX - pauseReelsNotifier aur pauseHomeNotifier yaha se HATA DIYE
-// Ye dono ab sirf global.dart me hain, yaha se bas use honge
-// Warna "imported from both" wala Error aata rahega
-
 class MainScreen extends StatefulWidget {
   @override
   _MainScreenState createState() => _MainScreenState();
@@ -25,16 +21,14 @@ class _MainScreenState extends State<MainScreen> {
 
   bool get _isLoggedIn => fb_auth.FirebaseAuth.instance.currentUser != null;
 
-  // ✅ Kaun sa Tab chal raha hai, us hisaab se dono Switch set karo
+  // Kaun sa Tab chal raha hai, us hisaab se dono Switch set karo
   void _updatePauseNotifiers() {
-    // Home pe ho -> Home bajega, Reel band
-    // Reel pe ho -> Reel bajega, Home band
-    // Message / Profile / Create pe ho -> Dono band
     pauseHomeNotifier.value = _index != 0;
     pauseReelsNotifier.value = _index != 1;
   }
 
   void _onTap(int i) {
+    // 1 = Create Button
     if (i == 1) {
       if (!_isLoggedIn) {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage()));
@@ -120,8 +114,13 @@ class _MainScreenState extends State<MainScreen> {
       _buildProfileTab(),
     ];
 
-    return WillPopScope(
-      onWillPop: _onWillPop,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        bool shouldPop = await _onWillPop();
+        if (shouldPop && mounted) Navigator.pop(context);
+      },
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: Colors.black,
@@ -131,10 +130,9 @@ class _MainScreenState extends State<MainScreen> {
             IconButton(icon: const Icon(Icons.notifications), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationPage()))),
           ],
         ),
-        body: IndexedStack(
-          index: _index,
-          children: pages,
-        ),
+        // ✅ FIX - IndexedStack hataya, ab sirf 1 Page chalega
+        // Isse Data bachega aur Song nahi ladega
+        body: pages[_index],
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _index == 0 ? 0 : _index + 1,
           onTap: _onTap,
