@@ -19,16 +19,30 @@ class _MainScreenState extends State<MainScreen> {
   int _index = 0;
   DateTime? _lastBackPress;
 
+  // ✅ FIX - Pages ek baar hi banao, har Build pe naya mat banao
+  // Pehle build() me pages ban rahe the, isliye har Tab badalne pe Video dobara Download ho raha tha
+  late final List<Widget> _pages;
+
   bool get _isLoggedIn => fb_auth.FirebaseAuth.instance.currentUser != null;
 
-  // Kaun sa Tab chal raha hai, us hisaab se dono Switch set karo
+  @override
+  void initState() {
+    super.initState();
+    _pages = [
+      HomePage(),
+      ReelPage(),
+      MessagePage(),
+      _buildProfileTab(),
+    ];
+    _updatePauseNotifiers();
+  }
+
   void _updatePauseNotifiers() {
     pauseHomeNotifier.value = _index != 0;
     pauseReelsNotifier.value = _index != 1;
   }
 
   void _onTap(int i) {
-    // 1 = Create Button
     if (i == 1) {
       if (!_isLoggedIn) {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage()));
@@ -107,13 +121,6 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      HomePage(),
-      ReelPage(),
-      MessagePage(),
-      _buildProfileTab(),
-    ];
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -130,9 +137,13 @@ class _MainScreenState extends State<MainScreen> {
             IconButton(icon: const Icon(Icons.notifications), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NotificationPage()))),
           ],
         ),
-        // ✅ FIX - IndexedStack hataya, ab sirf 1 Page chalega
-        // Isse Data bachega aur Song nahi ladega
-        body: pages[_index],
+        // ✅ FIX - IndexedStack wapas laya, lekin Pause wala System rakha
+        // IndexedStack = Tab badalne pe Page khatam nahi hoga, Video dobara Download nahi hoga
+        // pauseHomeNotifier / pauseReelsNotifier = Jo Tab dikh nahi raha, uska Video/Song Pause rahega, ladega nahi
+        body: IndexedStack(
+          index: _index,
+          children: _pages,
+        ),
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _index == 0 ? 0 : _index + 1,
           onTap: _onTap,
@@ -142,6 +153,7 @@ class _MainScreenState extends State<MainScreen> {
           unselectedItemColor: Colors.grey,
           items: const [
             BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
+            BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Create"),
             BottomNavigationBarItem(icon: Icon(Icons.add_box_outlined), label: "Create"),
             BottomNavigationBarItem(icon: Icon(Icons.video_library), label: "Reel"),
             BottomNavigationBarItem(icon: Icon(Icons.message), label: "Message"),
