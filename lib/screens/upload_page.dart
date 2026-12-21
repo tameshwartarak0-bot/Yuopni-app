@@ -172,7 +172,7 @@ class _UploadPageState extends State<UploadPage> {
     setState(() => _isCompressing = true);
     try {
       File file = _file!;
-      // ✅ TRIM + COMPRESS ek saath - Naye Version me trimVideo alag se nahi hai
+      // ✅ TRIM + COMPRESS ek saath - is Version me endTime nahi, duration hota hai
       if (_isVideo) {
         try {
           bool doTrim = !_isLongVideo && _showTrimmer && _endValue > _startValue;
@@ -182,7 +182,7 @@ class _UploadPageState extends State<UploadPage> {
             deleteOrigin: false,
             includeAudio: true,
             startTime: doTrim ? _startValue.toInt() : null,
-            endTime: doTrim ? _endValue.toInt() : null,
+            duration: doTrim ? (_endValue - _startValue).toInt() : null,
           );
           if (compressed != null && compressed.path != null) file = File(compressed.path!);
         } catch (_) {}
