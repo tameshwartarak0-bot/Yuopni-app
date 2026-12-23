@@ -1,44 +1,77 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../global.dart';
 
-class ProfileHeader extends StatelessWidget {
-  final String photoUrl, displayName;
-  final bool loading, uploading, isMyProfile, isFollowing;
-  final int followers, following;
-  final VoidCallback onDpTap, onEditName, onFriends, onToggleFollow, onSwitchAccount;
-  const ProfileHeader({super.key, required this.photoUrl, required this.displayName, required this.loading, required this.uploading, required this.isMyProfile, required this.isFollowing, required this.followers, required this.following, required this.onDpTap, required this.onEditName, required this.onFriends, required this.onToggleFollow, required this.onSwitchAccount});
+String fmtCount(int n) {
+  if (n >= 1000000) return "${(n / 1000000).toStringAsFixed(1)}M";
+  if (n >= 1000) return "${(n / 1000).toStringAsFixed(1)}K";
+  return "$n";
+}
+int toInt(dynamic v) => int.tryParse(v.toString()) ?? 0;
+
+bool isVideoDoc(Map<String, dynamic> d) {
+  if (d['isVideo'] == true) return true;
+  String videoUrl = (d['videoUrl'] ?? '').toString().trim();
+  if (videoUrl.isNotEmpty && videoUrl.toLowerCase().contains('.mp4')) return true;
+  String type = (d['type'] ?? '').toString();
+  if (type == 'reel' || type == 'video') return true;
+  return false;
+}
+
+class ProfileGrid extends StatelessWidget {
+  final List<QueryDocumentSnapshot> docs;
+  final bool onlyVideos;
+  final void Function(Map<String, dynamic> data, String docId) onPhoto;
+  final void Function(List<QueryDocumentSnapshot> list, int index) onReel;
+  const ProfileGrid({super.key, required this.docs, required this.onlyVideos, required this.onPhoto, required this.onReel});
 
   @override
   Widget build(BuildContext context) {
-    return Column(children: [
-      const SizedBox(height: 50),
-      Stack(children: [
-        GestureDetector(onTap: onDpTap, child: Stack(alignment: Alignment.center, children: [CircleAvatar(radius: 50, backgroundColor: Colors.deepOrange, backgroundImage: photoUrl.isNotEmpty && photoUrl.startsWith('http') ? CachedNetworkImageProvider(optImage(photoUrl)) : null, child: photoUrl.isEmpty ? Text(displayName.isNotEmpty ? displayName[0].toUpperCase() : "T", style: const TextStyle(fontSize: 35, color: Colors.white)) : null), if (uploading) const CircleAvatar(radius: 50, backgroundColor: Colors.black54, child: CircularProgressIndicator(color: Colors.white))])),
-        Positioned(bottom: 0, right: 0, child: GestureDetector(onTap: onDpTap, child: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle), child: const Icon(Icons.camera_alt, size: 16, color: Colors.white)))),
-        if (isMyProfile) Positioned(bottom: 30, left: 75, child: GestureDetector(onTap: onSwitchAccount, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: Colors.black12)), child: const Icon(Icons.switch_account, size: 16, color: Colors.black)))),
-      ]),
-      const SizedBox(height: 12),
-      loading ? const CircularProgressIndicator(strokeWidth: 2) : Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(displayName.isNotEmpty ? displayName : "demo_me", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.black)), const SizedBox(width: 8), if (isMyProfile) GestureDetector(onTap: onEditName, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(20)), child: const Row(children: [Icon(Icons.edit, size: 12, color: Colors.white), SizedBox(width: 4), Text("Edit", style: TextStyle(color: Colors.white, fontSize: 12))])))]),
-      const SizedBox(height: 8),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        GestureDetector(onTap: onFriends, child: Text("$followers Followers", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black))),
-        const Text("  •  ", style: TextStyle(color: Colors.grey)),
-        Text("$following Following", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
-      ]),
-      const SizedBox(height: 12),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        if (isMyProfile) ...[
-          ElevatedButton.icon(onPressed: onFriends, icon: const Icon(Icons.people, size: 16), label: const Text("Friends"), style: ElevatedButton.styleFrom(backgroundColor: Colors.black, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)))),
-          const SizedBox(width: 12),
-          OutlinedButton.icon(onPressed: onEditName, icon: const Icon(Icons.edit, size: 16, color: Colors.black), label: const Text("Edit Profile", style: TextStyle(color: Colors.black)), style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.black12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)))),
-        ] else ...[
-          ElevatedButton(onPressed: onToggleFollow, style: ElevatedButton.styleFrom(backgroundColor: isFollowing ? Colors.grey[300] : Colors.black, foregroundColor: isFollowing ? Colors.black : Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), child: Text(isFollowing ? "Following ✅" : "Follow")),
-          const SizedBox(width: 12),
-          OutlinedButton(onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Message Page se Chat karo"))), child: const Text("Message", style: TextStyle(color: Colors.black))),
-        ],
-      ]),
-      const SizedBox(height: 15),
+    var list = onlyVideos ? docs.where((doc) => isVideoDoc(doc.data() as Map<String, dynamic>)).toList() : docs;
+    if (list.isEmpty) return Center(child: Text(onlyVideos ? "Abhi koi Reel nahi" : "Abhi koi Post nahi", style: const TextStyle(color: Colors.black)));
+    return GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2), itemCount: list.length, itemBuilder: (_, i) {
+      var d = list[i].data() as Map<String, dynamic>;
+      return GestureDetector(onTap: () {
+        if (!isVideoDoc(d)) { onPhoto(d, list[i].id); return; }
+        onReel(list, i);
+      }, child: _Item(data: d, docId: list[i].id));
+    });
+  }
+}
+
+class _Item extends StatelessWidget {
+  final Map<String, dynamic> data; final String docId;
+  const _Item({required this.data, required this.docId});
+  @override
+  Widget build(BuildContext context) {
+    bool isVideo = isVideoDoc(data);
+    String thumb = (data['thumbnail'] ?? data['imageUrl'] ?? '').toString().trim();
+    String mediaUrl = (data['mediaUrl'] ?? data['videoUrl'] ?? '').toString().trim();
+    String songName = (data['songName'] ?? '').toString();
+    String songUrl = (data['songUrl'] ?? '').toString().trim();
+    bool hasSong = isVideo && songName.isNotEmpty && songName != "No Song" && songUrl.isNotEmpty;
+    int views = toInt(data['views']);
+    int likes = (data['likes'] as List?)?.length ?? 0;
+    String displayUrl = thumb;
+    if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
+    if (displayUrl.isEmpty) displayUrl = mediaUrl;
+    if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
+    if (!isVideo) displayUrl = (data['imageUrl'] ?? data['mediaUrl'] ?? '').toString();
+    if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
+
+    return Stack(fit: StackFit.expand, children: [
+      displayUrl.isNotEmpty ? CachedNetworkImage(imageUrl: optImage(displayUrl), fit: BoxFit.cover, memCacheHeight: 400, memCacheWidth: 400, placeholder: (_, __) => Container(color: Colors.grey[200], child: const Center(child: CircularProgressIndicator(strokeWidth: 2))), errorWidget: (_, __, ___) => Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.play_circle_fill : Icons.photo, color: Colors.white70, size: 36)))) : Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.videocam : Icons.photo, color: Colors.white54, size: 30))),
+      Positioned(bottom: 0, left: 0, right: 0, child: Container(height: 50, decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])))),
+      if (isVideo) const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
+      if (hasSong) Positioned(top: 5, right: 5, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14))),
+      // ✅ Grid me Like + View + Comment
+      Positioned(bottom: 5, left: 5, right: 5, child: Row(children: [
+        const Icon(Icons.favorite, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(likes), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 8), const Icon(Icons.visibility, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(views), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+        const Spacer(),
+        StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('posts').doc(docId).collection('comments').snapshots(), builder: (_, s) => Row(children: [const Icon(Icons.comment, color: Colors.white, size: 13), const SizedBox(width: 2), Text(fmtCount(s.hasData ? s.data!.docs.length : 0), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))])),
+      ])),
     ]);
   }
 }
