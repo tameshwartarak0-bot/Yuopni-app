@@ -10,7 +10,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:dio/dio.dart' as dio;
 import 'package:http/http.dart' as http;
 import 'user_profile_view_page.dart';
-import 'global.dart'; // ✅ DATA SAVER - sab yahi se chalega
+import '../global.dart'; // 
 
 class ChatPage extends StatefulWidget {
   final String otherUid;
