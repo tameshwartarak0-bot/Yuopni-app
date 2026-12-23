@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:dio/dio.dart' as dio;
 import 'package:http/http.dart' as http;
 import 'user_profile_view_page.dart';
+import 'global.dart'; // ✅ DATA SAVER - sab yahi se chalega
 
 class ChatPage extends StatefulWidget {
   final String otherUid;
@@ -117,7 +118,6 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  // GIF / Sticker bhejo
   Future<void> _sendGif(String url, bool isSticker) async {
     String curUid = FirebaseAuth.instance.currentUser!.uid;
     try {
@@ -133,7 +133,6 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  // GIF / Sticker Search - Gaane jaisa, Giphy se
   void _showGifSheet(bool isSticker) {
     List<String> urls = [];
     bool loading = false;
@@ -260,7 +259,7 @@ class _ChatPageState extends State<ChatPage> {
 
   void _showFullDP() {
     if (widget.otherPhoto.isEmpty) return;
-    showDialog(context: context, barrierColor: Colors.black87, builder: (_) => Dialog(backgroundColor: Colors.transparent, child: Column(mainAxisSize: MainAxisSize.min, children: [ClipRRect(borderRadius: BorderRadius.circular(12), child: CachedNetworkImage(imageUrl: widget.otherPhoto)), const SizedBox(height: 10), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))])));
+    showDialog(context: context, barrierColor: Colors.black87, builder: (_) => Dialog(backgroundColor: Colors.transparent, child: Column(mainAxisSize: MainAxisSize.min, children: [ClipRRect(borderRadius: BorderRadius.circular(12), child: CachedNetworkImage(imageUrl: optImage(widget.otherPhoto))), const SizedBox(height: 10), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))])));
   }
 
   Widget _buildMessage(Map<String, dynamic> d) {
@@ -272,13 +271,13 @@ class _ChatPageState extends State<ChatPage> {
     } else if (type == 'gif' || type == 'sticker') {
       content = GestureDetector(onTap: () => _openMediaViewer((d['mediaUrl'] ?? "").toString(), false), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network((d['mediaUrl'] ?? "").toString(), width: type == 'sticker' ? 140 : 200, height: type == 'sticker' ? 140 : 150, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 140, height: 140, color: Colors.black, child: const Icon(Icons.broken_image, color: Colors.white54)))));
     } else if (type == 'image') {
-      content = GestureDetector(onTap: () => _openMediaViewer((d['mediaUrl'] ?? "").toString(), false), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: CachedNetworkImage(imageUrl: (d['mediaUrl'] ?? "").toString(), width: 200, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(width: 200, height: 150, color: Colors.black, child: const Icon(Icons.broken_image, color: Colors.white54)))));
+      content = GestureDetector(onTap: () => _openMediaViewer((d['mediaUrl'] ?? "").toString(), false), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: CachedNetworkImage(imageUrl: optImage((d['mediaUrl'] ?? "").toString()), width: 200, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(width: 200, height: 150, color: Colors.black, child: const Icon(Icons.broken_image, color: Colors.white54)))));
     } else if (type == 'reel') {
       content = ChatReelCard(videoUrl: (d['videoUrl'] ?? d['mediaUrl'] ?? '').toString(), songUrl: (d['songUrl'] ?? '').toString(), songName: (d['songName'] ?? 'No Song').toString(), caption: (d['caption'] ?? '').toString(), thumbnail: (d['thumbnail'] ?? '').toString());
     } else {
       String thumb = (d['thumbnail'] ?? d['mediaUrl'] ?? "").toString();
       String url = (d['mediaUrl'] ?? d['videoUrl'] ?? "").toString();
-      content = GestureDetector(onTap: () => _openMediaViewer(url, true), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Stack(alignment: Alignment.center, children: [thumb.isNotEmpty ? CachedNetworkImage(imageUrl: thumb, width: 200, height: 280, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40))) : Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40)), const Icon(Icons.play_circle_fill, color: Colors.white, size: 55)])));
+      content = GestureDetector(onTap: () => _openMediaViewer(url, true), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Stack(alignment: Alignment.center, children: [thumb.isNotEmpty ? CachedNetworkImage(imageUrl: optImage(thumb), width: 200, height: 280, fit: BoxFit.cover, errorWidget: (_, __, ___) => Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40))) : Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40)), const Icon(Icons.play_circle_fill, color: Colors.white, size: 55)])));
     }
     bool noBg = type == 'gif' || type == 'sticker';
     return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [content, if (timeStr.isNotEmpty) Padding(padding: const EdgeInsets.only(right: 8, bottom: 4, top: 2), child: Text(timeStr, style: const TextStyle(color: Colors.white38, fontSize: 10)))]);
@@ -288,13 +287,13 @@ class _ChatPageState extends State<ChatPage> {
     if (!_ready) return const Scaffold(backgroundColor: Colors.black, body: Center(child: CircularProgressIndicator(color: Colors.pink)));
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, title: GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileViewPage(userId: widget.otherUid))), child: Row(children: [GestureDetector(onTap: _showFullDP, child: CircleAvatar(backgroundImage: widget.otherPhoto.isNotEmpty && widget.otherPhoto.startsWith('http') ? NetworkImage(widget.otherPhoto) : null, radius: 18, backgroundColor: Colors.grey[800], child: widget.otherPhoto.isEmpty ? Text(widget.otherUsername.isNotEmpty ? widget.otherUsername[0].toUpperCase() : "U") : null)), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold), maxLines: 1), const Text("Profile dekhne ke liye touch karo", style: TextStyle(color: Colors.white38, fontSize: 11))]))])), iconTheme: const IconThemeData(color: Colors.white)),
+      appBar: AppBar(backgroundColor: Colors.black, title: GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileViewPage(userId: widget.otherUid))), child: Row(children: [GestureDetector(onTap: _showFullDP, child: CircleAvatar(backgroundImage: widget.otherPhoto.isNotEmpty && widget.otherPhoto.startsWith('http') ? CachedNetworkImageProvider(optImage(widget.otherPhoto)) : null, radius: 18, backgroundColor: Colors.grey[800], child: widget.otherPhoto.isEmpty ? Text(widget.otherUsername.isNotEmpty ? widget.otherUsername[0].toUpperCase() : "U") : null)), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold), maxLines: 1), const Text("Profile dekhne ke liye touch karo", style: TextStyle(color: Colors.white38, fontSize: 11))]))])), iconTheme: const IconThemeData(color: Colors.white)),
       body: Column(children: [
         Expanded(child: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').orderBy('time', descending: false).snapshots(), builder: (c, snap) {
           if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: Colors.pink));
           if (snap.hasError) return Center(child: Text("Error: ${snap.error}", style: const TextStyle(color: Colors.white54)));
           var docs = snap.data!.docs;
-          if (docs.isEmpty) return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [CircleAvatar(radius: 40, backgroundImage: widget.otherPhoto.isNotEmpty ? NetworkImage(widget.otherPhoto) : null, backgroundColor: Colors.grey[800]), const SizedBox(height: 12), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 4), const Text("Abhi koi Message nahi - Hi bhejo 👋", style: TextStyle(color: Colors.white54))]));
+          if (docs.isEmpty) return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [CircleAvatar(radius: 40, backgroundImage: widget.otherPhoto.isNotEmpty ? CachedNetworkImageProvider(optImage(widget.otherPhoto)) : null, backgroundColor: Colors.grey[800]), const SizedBox(height: 12), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 4), const Text("Abhi koi Message nahi - Hi bhejo 👋", style: TextStyle(color: Colors.white54))]));
           if (docs.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
           return ListView.builder(controller: _scrollCtrl, padding: const EdgeInsets.all(12), itemCount: docs.length, itemBuilder: (_, i) {
             var d = docs[i].data() as Map<String, dynamic>;
@@ -313,44 +312,124 @@ class _ChatPageState extends State<ChatPage> {
   }
 }
 
-class ChatReelCard extends StatefulWidget {
+// ✅ CHAT ME REEL - Sirf Thumbnail, Tap karte hi Full Screen khulega
+class ChatReelCard extends StatelessWidget {
   final String videoUrl, songUrl, songName, caption, thumbnail;
   const ChatReelCard({super.key, required this.videoUrl, required this.songUrl, required this.songName, required this.caption, required this.thumbnail});
-  @override State<ChatReelCard> createState() => _ChatReelCardState();
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => FullChatReelPage(videoUrl: videoUrl, songUrl: songUrl, songName: songName, caption: caption)));
+      },
+      child: Container(
+        width: 200,
+        decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(12)),
+        child: Column(children: [
+          SizedBox(
+            width: 200, height: 280,
+            child: Stack(alignment: Alignment.center, children: [
+              if (thumbnail.isNotEmpty && thumbnail.startsWith('http'))
+                ClipRRect(borderRadius: BorderRadius.circular(12), child: CachedNetworkImage(imageUrl: optImage(thumbnail), width: 200, height: 280, fit: BoxFit.cover))
+              else
+                Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40)),
+              const Icon(Icons.play_circle_fill, color: Colors.white, size: 55),
+              Positioned(bottom: 8, left: 8, right: 8, child: Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 14), const SizedBox(width: 4), Expanded(child: Text(songName.isNotEmpty ? songName : "Original audio", maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)))])),
+            ]),
+          ),
+          if (caption.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(caption, maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 12))),
+        ]),
+      ),
+    );
+  }
 }
 
-class _ChatReelCardState extends State<ChatReelCard> {
+// ✅ FULL SCREEN REEL - Bilkul Reel Page jaisa, Back aate hi band
+class FullChatReelPage extends StatefulWidget {
+  final String videoUrl, songUrl, songName, caption;
+  const FullChatReelPage({super.key, required this.videoUrl, required this.songUrl, required this.songName, required this.caption});
+  @override State<FullChatReelPage> createState() => _FullChatReelPageState();
+}
+
+class _FullChatReelPageState extends State<FullChatReelPage> {
   VideoPlayerController? _vc;
   final AudioPlayer _songPlayer = AudioPlayer();
   bool _init = false;
-  bool _playing = false;
-  String _currentSongUrl = "";
-  Future<void> _togglePlay() async {
+  bool _playing = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _initVideo();
+  }
+
+  Future<void> _initVideo() async {
     try {
-      if (!_init) {
-        if (widget.videoUrl.isEmpty) return;
-        _vc = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
-        await _vc!.initialize();
-        await _vc!.setLooping(true);
-        if (mounted) setState(() => _init = true);
-      }
-      if (_vc!.value.isPlaying) {
-        await _vc!.pause(); await _songPlayer.pause();
-        if (mounted) setState(() => _playing = false);
+      String finalUrl = await smartOptUrl(widget.videoUrl, hasSong: widget.songUrl.isNotEmpty);
+      _vc = VideoPlayerController.networkUrl(Uri.parse(finalUrl));
+      await _vc!.initialize();
+      await _vc!.setLooping(true);
+      if (widget.songUrl.isNotEmpty) {
+        await _vc!.setVolume(0);
+        await _songPlayer.setUrl(widget.songUrl);
+        await _songPlayer.setLoopMode(LoopMode.one);
+        await _songPlayer.play();
       } else {
-        await _vc!.play();
-        if (widget.songUrl.isNotEmpty) {
-          await _vc!.setVolume(0);
-          if (_currentSongUrl != widget.songUrl) { _currentSongUrl = widget.songUrl; await _songPlayer.stop(); await _songPlayer.setUrl(widget.songUrl); await _songPlayer.setLoopMode(LoopMode.one); }
-          await _songPlayer.play();
-        } else { await _vc!.setVolume(1); }
-        if (mounted) setState(() => _playing = true);
+        await _vc!.setVolume(1);
       }
+      await _vc!.play();
+      if (mounted) setState(() => _init = true);
     } catch (_) {}
   }
-  @override void dispose() { _vc?.dispose(); _songPlayer.dispose(); super.dispose(); }
-  @override Widget build(BuildContext context) {
-    return GestureDetector(onTap: _togglePlay, child: Container(width: 200, decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(12)), child: Column(children: [Container(width: 200, height: 280, decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)), child: Stack(alignment: Alignment.center, children: [if (_init && _vc != null) ClipRRect(borderRadius: BorderRadius.circular(12), child: AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: VideoPlayer(_vc!))) else if (widget.thumbnail.isNotEmpty && widget.thumbnail.startsWith('http')) ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(widget.thumbnail, width: 200, height: 280, fit: BoxFit.cover)) else Container(width: 200, height: 280, color: Colors.black, child: const Icon(Icons.videocam, color: Colors.white24, size: 40)), if (!_playing) const Icon(Icons.play_circle_fill, color: Colors.white, size: 55), Positioned(bottom: 8, left: 8, right: 8, child: Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 14), const SizedBox(width: 4), Expanded(child: Text(widget.songName.isNotEmpty ? widget.songName : "Original audio", maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)))]))])), if (widget.caption.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(widget.caption, maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 12)))])));
+
+  Future<void> _toggle() async {
+    if (_vc == null) return;
+    if (_vc!.value.isPlaying) {
+      await _vc!.pause();
+      await _songPlayer.pause();
+      if (mounted) setState(() => _playing = false);
+    } else {
+      await _vc!.play();
+      if (widget.songUrl.isNotEmpty) await _songPlayer.play();
+      if (mounted) setState(() => _playing = true);
+    }
+  }
+
+  // ✅ Back aate hi sab band - Background me kuch nahi chalega
+  @override
+  void dispose() {
+    _vc?.pause();
+    _vc?.dispose();
+    _songPlayer.stop();
+    _songPlayer.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        onTap: _toggle,
+        child: Stack(children: [
+          Center(
+            child: _init && _vc != null
+              ? AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: VideoPlayer(_vc!))
+              : const CircularProgressIndicator(color: Colors.pink),
+          ),
+          Positioned(top: 40, left: 10, child: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28), onPressed: () => Navigator.pop(context))),
+          Positioned(
+            bottom: 30, left: 12, right: 12,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (widget.caption.isNotEmpty) Text(widget.caption, maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 14)),
+              const SizedBox(height: 8),
+              Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 16), const SizedBox(width: 6), Expanded(child: Text(widget.songName.isNotEmpty ? widget.songName : "Original audio", maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 13)))]),
+            ]),
+          ),
+          if (!_playing) const Center(child: Icon(Icons.play_arrow, color: Colors.white70, size: 80)),
+        ]),
+      ),
+    );
   }
 }
 
@@ -361,9 +440,13 @@ class MediaViewerPage extends StatefulWidget {
 }
 class _MediaViewerPageState extends State<MediaViewerPage> {
   VideoPlayerController? _ctrl; bool _init = false;
-  @override void initState() { super.initState(); if (widget.isVideo) { _ctrl = VideoPlayerController.networkUrl(Uri.parse(widget.url))..initialize().then((_) { if (mounted) { setState(() => _init = true); _ctrl!.setLooping(true); _ctrl!.play(); } }); } }
-  @override void dispose() { _ctrl?.dispose(); super.dispose(); }
+  @override void initState() { super.initState(); if (widget.isVideo) { _initVideo(); } }
+  Future<void> _initVideo() async {
+    String finalUrl = await smartOptUrl(widget.url);
+    _ctrl = VideoPlayerController.networkUrl(Uri.parse(finalUrl))..initialize().then((_) { if (mounted) { setState(() => _init = true); _ctrl!.setLooping(true); _ctrl!.play(); } });
+  }
+  @override void dispose() { _ctrl?.pause(); _ctrl?.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) {
-    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white)), body: Center(child: widget.isVideo ? _init && _ctrl != null ? AspectRatio(aspectRatio: _ctrl!.value.aspectRatio, child: VideoPlayer(_ctrl!)) : const CircularProgressIndicator(color: Colors.pink) : InteractiveViewer(child: CachedNetworkImage(imageUrl: widget.url, fit: BoxFit.contain))));
+    return Scaffold(backgroundColor: Colors.black, appBar: AppBar(backgroundColor: Colors.black, iconTheme: const IconThemeData(color: Colors.white)), body: Center(child: widget.isVideo ? _init && _ctrl != null ? AspectRatio(aspectRatio: _ctrl!.value.aspectRatio, child: VideoPlayer(_ctrl!)) : const CircularProgressIndicator(color: Colors.pink) : InteractiveViewer(child: CachedNetworkImage(imageUrl: optImage(widget.url), fit: BoxFit.contain))));
   }
 }
