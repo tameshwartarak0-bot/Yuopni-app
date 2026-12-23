@@ -36,6 +36,7 @@ dependencies:
   video_compress: ^3.1.4
   flutter_cache_manager: ^3.3.2
   google_mlkit_face_detection: ^0.10.0
+  connectivity_plus: ^6.0.5
 
 dev_dependencies:
   flutter_test:
