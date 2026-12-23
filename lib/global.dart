@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'widgets/login_dialog.dart';
 
 // Home pe % dikhane ke liye
@@ -68,4 +69,38 @@ Future<void> sendNotification({
       'createdAt': FieldValue.serverTimestamp(),
     });
   } catch (_) {}
+}
+
+// ==========================================================
+// ✅ DATA SAVER - EK HI JAGAH, SAB JAGAH KAAM KAREGA
+// Yaha badlega to Reel + Home + Profile sab jagah badlega
+// ==========================================================
+
+// Video ke liye - WiFi pe 540p, Mobile Data pe 360p
+Future<String> smartOptUrl(String u, {bool hasSong = false}) async {
+  if (u.isEmpty) return u;
+  if (!u.contains('res.cloudinary.com')) return u;
+  if (u.contains('q_auto')) return u;
+
+  try {
+    var conn = await Connectivity().checkConnectivity();
+    bool isMobileData = conn.contains(ConnectivityResult.mobile);
+
+    // 👇 BAS YAHI 1 LINE BADALNI HAI AAGE SE
+    // Mobile Data pe 360p, WiFi pe 540p
+    String quality = isMobileData ? "w_360,q_auto:low" : "w_540,q_auto:low";
+    String audioPart = hasSong ? ",ac_none" : "";
+
+    return u.replaceFirst('/upload/', '/upload/$quality,f_auto,c_limit$audioPart/');
+  } catch (_) {
+    return u;
+  }
+}
+
+// Photo / Thumbnail ke liye - Hamesha 540p, Data bachega
+String optImage(String u) {
+  if (u.isEmpty) return u;
+  if (!u.contains('res.cloudinary.com')) return u;
+  if (u.contains('q_auto')) return u;
+  return u.replaceFirst('/upload/', '/upload/w_540,q_auto:low,f_auto,c_limit/');
 }
