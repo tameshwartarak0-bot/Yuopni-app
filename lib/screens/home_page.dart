@@ -4,15 +4,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
-import '../global.dart';
+import '../global.dart'; // ✅ DATA SAVER - optImage + smartOptUrl sab yahi se
 import 'reel_page.dart';
 import 'login_page.dart';
 
-String optUrl(String u, {bool isVideo = false}) {
-  if (!u.contains('res.cloudinary.com') || u.contains('q_auto')) return u;
-  if (isVideo) return u.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_720,c_limit/');
-  return u.replaceFirst('/upload/', '/upload/q_auto,f_auto,w_800,c_limit/');
-}
+// ❌ Purana optUrl HATA DIYA - Ab global.dart wala chalega
+// Ek jagah badlega to Home + Chat + Reel sab jagah badlega
 
 // ✅ COUNT FORMAT - 1200 -> 1.2K, 1500000 -> 1.5M
 String fmtCount(int n) {
@@ -83,15 +80,16 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
   bool _showComments = false;
   bool _viewCounted = false;
 
-  String get _vUrl => optUrl((widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim(), isVideo: true);
-  String get _mUrl => optUrl((widget.data['mediaUrl'] ?? widget.data['videoUrl'] ?? '').toString().trim(), isVideo: false);
-  String get _thumb => optUrl((widget.data['thumbnail'] ?? widget.data['imageUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim(), isVideo: false);
+  // ✅ AB SAB global.dart se - Ek hi jagah se Quality control hogi
+  String get _rawVideo => (widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim();
+  String get _mUrl => optImage((widget.data['mediaUrl'] ?? widget.data['videoUrl'] ?? '').toString().trim());
+  String get _thumb => optImage((widget.data['thumbnail'] ?? widget.data['imageUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim());
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
   String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
   int get _views => (widget.data['views'] ?? 0) is int ? (widget.data['views'] ?? 0) : int.tryParse((widget.data['views'] ?? "0").toString()) ?? 0;
   bool get _isVideo {
     bool v = widget.data['isVideo'] == true;
-    if (!v && _vUrl.toLowerCase().contains('.mp4')) v = true;
+    if (!v && _rawVideo.toLowerCase().contains('.mp4')) v = true;
     return v;
   }
 
@@ -103,7 +101,13 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
     _song.setLoopMode(LoopMode.one);
   }
 
-  @override void dispose() { _vc?.dispose(); _song.dispose(); super.dispose(); }
+  @override void dispose() {
+    _vc?.pause();
+    _vc?.dispose();
+    _song.stop();
+    _song.dispose();
+    super.dispose();
+  }
 
   bool _login() {
     if (FirebaseAuth.instance.currentUser == null) {
@@ -113,7 +117,6 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
     return true;
   }
 
-  // ✅ VIEW COUNT - Video chalte hi View +1, ek baar hi
   void _addView() {
     if (_viewCounted) return;
     _viewCounted = true;
@@ -126,16 +129,18 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
       if (_loading) return;
       setState(() => _loading = true);
       try {
-        _vc = VideoPlayerController.networkUrl(Uri.parse(_vUrl));
+        // ✅ YAHI MAIN CHANGE HAI - Video ab Data Saver Quality me chalega
+        String finalUrl = await smartOptUrl(_rawVideo, hasSong: _sUrl.isNotEmpty);
+        _vc = VideoPlayerController.networkUrl(Uri.parse(finalUrl));
         await _vc!.initialize(); await _vc!.setLooping(true);
-        setState(() { _init = true; _loading = false; });
-      } catch (_) { setState(() => _loading = false); return; }
+        if (mounted) setState(() { _init = true; _loading = false; });
+      } catch (_) { if (mounted) setState(() => _loading = false); return; }
     }
     if (_vc!.value.isPlaying) {
       await _vc!.pause(); await _song.pause();
-      setState(() => _isPlaying = false);
+      if (mounted) setState(() => _isPlaying = false);
     } else {
-      _addView(); // ✅ Yaha View badhega
+      _addView();
       if (_sUrl.isNotEmpty) {
         await _vc!.setVolume(0);
         if (_curSong != _sUrl) { _curSong = _sUrl; await _song.stop(); await _song.setUrl(_sUrl); }
@@ -143,7 +148,7 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
       } else {
         await _vc!.setVolume(1.0); await _vc!.play();
       }
-      setState(() => _isPlaying = true);
+      if (mounted) setState(() => _isPlaying = true);
     }
   }
 
@@ -177,7 +182,7 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
       color: const Color(0xFF1A1A1A),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         ListTile(
-          leading: CircleAvatar(backgroundColor: Colors.grey[800], backgroundImage: photo.startsWith('http') ? NetworkImage(photo) : null, child: photo.isEmpty ? const Icon(Icons.person, color: Colors.white) : null),
+          leading: CircleAvatar(backgroundColor: Colors.grey[800], backgroundImage: photo.startsWith('http') ? CachedNetworkImageProvider(optImage(photo)) : null, child: photo.isEmpty ? const Icon(Icons.person, color: Colors.white) : null),
           title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
           subtitle: Text(songName.isNotEmpty && songName != "No Song" ? "🎵 $songName" : "Yuopni • Public", style: const TextStyle(color: Colors.white54, fontSize: 12)),
           trailing: const Icon(Icons.more_horiz, color: Colors.white54),
@@ -203,13 +208,11 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
                   if (!_isPlaying && !_loading)
                     Container(decoration: const BoxDecoration(color: Colors.black38, shape: BoxShape.circle), padding: const EdgeInsets.all(10), child: const Icon(Icons.play_arrow, color: Colors.white, size: 40)),
                   if (_isPlaying) const Positioned(top: 10, right: 10, child: Icon(Icons.volume_up, color: Colors.white, size: 20)),
-                  // ✅ VIEW COUNT - Video ke upar dikhega
                   Positioned(bottom: 8, left: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)), child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 4), Text("${fmtCount(_views)} views", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))]))),
                 ])
               : CachedNetworkImage(imageUrl: _mUrl, width: double.infinity, fit: BoxFit.cover, memCacheHeight: 800, memCacheWidth: 800),
           ),
         ),
-        // ✅ LIKE + VIEW + COMMENT COUNT - Facebook jaisa
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(children: [
