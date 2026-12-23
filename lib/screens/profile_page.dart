@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dio/dio.dart' as dio;
-import '../global.dart';
+import '../global.dart'; // ✅ DATA SAVER - optImage sab yahi se
 import 'reel_page.dart';
 import 'login_page.dart';
 
@@ -61,13 +61,13 @@ class _ProfilePageState extends State<ProfilePage> {
     var snap = await FirebaseFirestore.instance.collection('users').doc(_profileUid).get();
     if (snap.exists) {
       var d = snap.data() as Map<String, dynamic>;
-      setState(() {
+      if (mounted) setState(() {
         myDisplayName = (d['username'] ?? d['name'] ?? "demo_me").toString();
         myPhotoUrl = (d['photoUrl'] ?? d['photo'] ?? "").toString();
         _loading = false;
       });
     } else {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
     if (_isMyProfile) { await _saveCurrentAccount(); await _loadSavedAccounts(); }
     var me = FirebaseAuth.instance.currentUser?.uid;
@@ -102,12 +102,12 @@ class _ProfilePageState extends State<ProfilePage> {
     var q = await FirebaseFirestore.instance.collection('follows').where('follower_uid', isEqualTo: me.uid).where('following_uid', isEqualTo: _profileUid).get();
     if (q.docs.isNotEmpty) {
       for (var d in q.docs) await d.reference.delete();
-      setState(() { _isFollowing = false; _followers--; });
+      if (mounted) setState(() { _isFollowing = false; _followers--; });
     } else {
       await FirebaseFirestore.instance.collection('follows').add({'follower_uid': me.uid, 'following_uid': _profileUid, 'createdAt': FieldValue.serverTimestamp()});
-      setState(() { _isFollowing = true; _followers++; });
+      if (mounted) setState(() { _isFollowing = true; _followers++; });
       sendNotification(toUserId: _profileUid, type: 'follow', postId: '');
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Follow kar diya ✅"), backgroundColor: Colors.green));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Follow kar diya ✅"), backgroundColor: Colors.green));
     }
   }
 
@@ -143,7 +143,8 @@ class _ProfilePageState extends State<ProfilePage> {
                       photo = (u['photoUrl'] ?? u['photo'] ?? "").toString();
                     }
                     return ListTile(
-                      leading: photo.isNotEmpty ? CircleAvatar(backgroundImage: NetworkImage(photo)) : CircleAvatar(backgroundColor: Colors.black, child: Text(name.isNotEmpty ? name[0].toUpperCase() : "U", style: const TextStyle(color: Colors.white))),
+                      // ✅ DATA SAVER - Friends ki DP bhi Optimize
+                      leading: photo.isNotEmpty ? CircleAvatar(backgroundImage: CachedNetworkImageProvider(optImage(photo))) : CircleAvatar(backgroundColor: Colors.black, child: Text(name.isNotEmpty ? name[0].toUpperCase() : "U", style: const TextStyle(color: Colors.white))),
                       title: Text(name, style: const TextStyle(color: Colors.black, fontSize: 14)),
                       onTap: () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage(userId: fid))); },
                       trailing: ElevatedButton(onPressed: () { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("$name ko Message karo - Chat Page se"))); }, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, minimumSize: const Size(80, 32)), child: const Text("Message", style: TextStyle(color: Colors.white, fontSize: 12))),
@@ -173,14 +174,14 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   void _showAvatarPicker() {
-    showModalBottomSheet(context: context, backgroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), height: 300, child: Column(children: [const Text("Avatar Chuno", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)), const SizedBox(height: 15), Expanded(child: GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 10, mainAxisSpacing: 10), itemCount: avatarUrls.length, itemBuilder: (_, i) => GestureDetector(onTap: () { Navigator.pop(ctx); _updatePhotoUrl(avatarUrls[i]); }, child: CircleAvatar(backgroundImage: NetworkImage(avatarUrls[i])))))])));
+    showModalBottomSheet(context: context, backgroundColor: Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))), builder: (ctx) => Container(padding: const EdgeInsets.all(15), height: 300, child: Column(children: [const Text("Avatar Chuno", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)), const SizedBox(height: 15), Expanded(child: GridView.builder(gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 10, mainAxisSpacing: 10), itemCount: avatarUrls.length, itemBuilder: (_, i) => GestureDetector(onTap: () { Navigator.pop(ctx); _updatePhotoUrl(avatarUrls[i]); }, child: CircleAvatar(backgroundImage: CachedNetworkImageProvider(avatarUrls[i])))))])));
   }
 
   Future<void> _pickAndUpload(ImageSource source) async {
     try {
       setState(() => _uploading = true);
       var xfile = await _picker.pickImage(source: source, imageQuality: 70);
-      if (xfile == null) { setState(() => _uploading = false); return; }
+      if (xfile == null) { if (mounted) setState(() => _uploading = false); return; }
       dio.Dio dioClient = dio.Dio();
       dio.FormData formData = dio.FormData.fromMap({'upload_preset': uploadPreset, 'file': await dio.MultipartFile.fromFile(xfile.path)});
       var res = await dioClient.post("https://api.cloudinary.com/v1_1/$cloudName/image/upload", data: formData);
@@ -191,7 +192,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _updatePhotoUrl(String url) async {
-    setState(() => myPhotoUrl = url);
+    if (mounted) setState(() => myPhotoUrl = url);
     String uid = FirebaseAuth.instance.currentUser!.uid;
     await FirebaseFirestore.instance.collection('users').doc(uid).set({'photo': url, 'photoUrl': url}, SetOptions(merge: true));
     try { await FirebaseAuth.instance.currentUser!.updatePhotoURL(url); } catch (_) {}
@@ -200,7 +201,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _removePhoto() async {
-    setState(() => myPhotoUrl = "");
+    if (mounted) setState(() => myPhotoUrl = "");
     String uid = FirebaseAuth.instance.currentUser!.uid;
     await FirebaseFirestore.instance.collection('users').doc(uid).set({'photo': "", 'photoUrl': ""}, SetOptions(merge: true));
     await _saveCurrentAccount();
@@ -209,13 +210,13 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _editName() async {
     if (!_isMyProfile) return;
     TextEditingController ctrl = TextEditingController(text: myDisplayName);
-    showDialog(context: context, builder: (ctx) => AlertDialog(backgroundColor: Colors.white, title: const Text("Name Edit Karo", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), content: TextField(controller: ctrl, style: const TextStyle(color: Colors.black), decoration: InputDecoration(hintText: "Naya naam", filled: true, fillColor: Colors.grey[100], border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none))), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")), ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.black), onPressed: () async { String newName = ctrl.text.trim(); if (newName.length < 2) return; await FirebaseFirestore.instance.collection('users').doc(FirebaseAuth.instance.currentUser!.uid).set({'name': newName, 'username': newName.toLowerCase().replaceAll(" ", "_")}, SetOptions(merge: true)); setState(() => myDisplayName = newName); await _saveCurrentAccount(); if (mounted) Navigator.pop(ctx); }, child: const Text("Save", style: TextStyle(color: Colors.white)))]));
+    showDialog(context: context, builder: (ctx) => AlertDialog(backgroundColor: Colors.white, title: const Text("Name Edit Karo", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), content: TextField(controller: ctrl, style: const TextStyle(color: Colors.black), decoration: InputDecoration(hintText: "Naya naam", filled: true, fillColor: Colors.grey[100], border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none))), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")), ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.black), onPressed: () async { String newName = ctrl.text.trim(); if (newName.length < 2) return; await FirebaseFirestore.instance.collection('users').doc(FirebaseAuth.instance.currentUser!.uid).set({'name': newName, 'username': newName.toLowerCase().replaceAll(" ", "_")}, SetOptions(merge: true)); if (mounted) setState(() => myDisplayName = newName); await _saveCurrentAccount(); if (mounted) Navigator.pop(ctx); }, child: const Text("Save", style: TextStyle(color: Colors.white)))]));
   }
 
   Future<void> _loadSavedAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     final String? data = prefs.getString('yuopni_saved_accounts');
-    if (data != null) setState(() { savedAccounts = List<Map<String, dynamic>>.from(jsonDecode(data)); });
+    if (data != null && mounted) setState(() { savedAccounts = List<Map<String, dynamic>>.from(jsonDecode(data)); });
   }
 
   Future<void> _saveCurrentAccount() async {
@@ -250,10 +251,11 @@ class _ProfilePageState extends State<ProfilePage> {
       const SizedBox(height: 15),
       const Text("Switch Account", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black)),
       const SizedBox(height: 10),
-      ListTile(leading: myPhotoUrl.isNotEmpty ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(myPhotoUrl)) : CircleAvatar(radius: 22, child: Text(myDisplayName.isNotEmpty ? myDisplayName[0].toUpperCase() : "U")), title: Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), subtitle: Text(FirebaseAuth.instance.currentUser?.email ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)), trailing: const Icon(Icons.check_circle, color: Colors.green)),
+      // ✅ DATA SAVER
+      ListTile(leading: myPhotoUrl.isNotEmpty ? CircleAvatar(radius: 22, backgroundImage: CachedNetworkImageProvider(optImage(myPhotoUrl))) : CircleAvatar(radius: 22, child: Text(myDisplayName.isNotEmpty ? myDisplayName[0].toUpperCase() : "U")), title: Text(myDisplayName.isNotEmpty ? myDisplayName : "demo_me", style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)), subtitle: Text(FirebaseAuth.instance.currentUser?.email ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)), trailing: const Icon(Icons.check_circle, color: Colors.green)),
       const Divider(),
       ...savedAccounts.where((a) => a['uid'] != FirebaseAuth.instance.currentUser?.uid).map((acc) => ListTile(
-        leading: acc['photo'] != "" ? CircleAvatar(radius: 22, backgroundImage: NetworkImage(acc['photo'])) : CircleAvatar(radius: 22, child: Text((acc['name'] ?? "U")[0].toUpperCase())),
+        leading: acc['photo'] != "" ? CircleAvatar(radius: 22, backgroundImage: CachedNetworkImageProvider(optImage(acc['photo']))) : CircleAvatar(radius: 22, child: Text((acc['name'] ?? "U")[0].toUpperCase())),
         title: Text(acc['name'] ?? "", style: const TextStyle(color: Colors.black)),
         subtitle: Text(acc['email'] ?? "", style: const TextStyle(color: Colors.grey, fontSize: 12)),
         trailing: IconButton(icon: const Icon(Icons.delete, size: 20), onPressed: () async { await _removeAccount(acc['uid']); Navigator.pop(ctx); _switchAccountDialog(); }),
@@ -288,9 +290,13 @@ class _ProfilePageState extends State<ProfilePage> {
     return false;
   }
 
-  void _openReel(List<QueryDocumentSnapshot> allDocs, int tappedIndex) {
-    var videos = allDocs.where((doc) => _isVideoDoc(doc.data() as Map<String, dynamic>)).toList();
-    String tappedId = allDocs[tappedIndex].id;
+  void _openReel(List<QueryDocumentSnapshot> visibleDocs, int tappedVisibleIndex) {
+    // ✅ FIX - visibleDocs me jo dikh raha hai, usi me se sahi Reel nikalo
+    // Pehle allDocs + filter karke index gadbad ho raha tha
+    var videos = visibleDocs.where((doc) => _isVideoDoc(doc.data() as Map<String, dynamic>)).toList();
+    // Agar visible list pehle se sirf Video ki hai, to tapped index hi sahi hai
+    // Agar visible list me Photo + Video dono hain, to tapped doc ki ID se dhoondho
+    String tappedId = visibleDocs[tappedVisibleIndex].id;
     int correctIndex = videos.indexWhere((doc) => doc.id == tappedId);
     if (correctIndex < 0) correctIndex = 0;
     Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(initialIndex: correctIndex, myReels: videos)));
@@ -303,7 +309,8 @@ class _ProfilePageState extends State<ProfilePage> {
     int likes = (data['likes'] as List?)?.length ?? 0;
     int views = _toInt(data['views']);
     showDialog(context: context, builder: (_) => Dialog(backgroundColor: Colors.black, insetPadding: const EdgeInsets.all(10), child: Column(mainAxisSize: MainAxisSize.min, children: [
-      if (img.isNotEmpty && img.startsWith('http')) CachedNetworkImage(imageUrl: img, fit: BoxFit.contain),
+      // ✅ DATA SAVER - Photo Dialog me bhi Optimize
+      if (img.isNotEmpty && img.startsWith('http')) CachedNetworkImage(imageUrl: optImage(img), fit: BoxFit.contain),
       if (title.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(title, style: const TextStyle(color: Colors.white))),
       Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         const Icon(Icons.favorite, color: Colors.red, size: 16), const SizedBox(width: 4), Text(fmtCount(likes), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -332,7 +339,8 @@ class _ProfilePageState extends State<ProfilePage> {
     if (displayUrl.toLowerCase().contains('.mp4')) displayUrl = "";
 
     return Stack(fit: StackFit.expand, children: [
-      displayUrl.isNotEmpty ? CachedNetworkImage(imageUrl: displayUrl, fit: BoxFit.cover, placeholder: (_, __) => Container(color: Colors.grey[200], child: const Center(child: CircularProgressIndicator(strokeWidth: 2))), errorWidget: (_, __, ___) => Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.play_circle_fill : Icons.photo, color: Colors.white70, size: 36)))) : Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.videocam : Icons.photo, color: Colors.white54, size: 30))),
+      // ✅ DATA SAVER - Grid Thumbnail bhi Optimize + Cache chhota rakha
+      displayUrl.isNotEmpty ? CachedNetworkImage(imageUrl: optImage(displayUrl), fit: BoxFit.cover, memCacheHeight: 400, memCacheWidth: 400, placeholder: (_, __) => Container(color: Colors.grey[200], child: const Center(child: CircularProgressIndicator(strokeWidth: 2))), errorWidget: (_, __, ___) => Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.play_circle_fill : Icons.photo, color: Colors.white70, size: 36)))) : Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.grey[900]!, Colors.black])), child: Center(child: Icon(isVideo ? Icons.videocam : Icons.photo, color: Colors.white54, size: 30))),
       Positioned(bottom: 0, left: 0, right: 0, child: Container(height: 50, decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])))),
       if (isVideo) const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32)),
       if (hasSong) Positioned(top: 5, right: 5, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: const Icon(Icons.music_note, color: Colors.white, size: 14))),
@@ -371,7 +379,7 @@ class _ProfilePageState extends State<ProfilePage> {
           children: [
             const SizedBox(height: 50),
             Stack(children: [
-              GestureDetector(onTap: _showDPOptions, child: Stack(alignment: Alignment.center, children: [CircleAvatar(radius: 50, backgroundColor: Colors.deepOrange, backgroundImage: myPhotoUrl.isNotEmpty && myPhotoUrl.startsWith('http') ? NetworkImage(myPhotoUrl) : null, child: myPhotoUrl.isEmpty ? Text((myDisplayName.isNotEmpty ? myDisplayName[0] : "T").toUpperCase(), style: const TextStyle(fontSize: 35, color: Colors.white)) : null), if (_uploading) const CircleAvatar(radius: 50, backgroundColor: Colors.black54, child: CircularProgressIndicator(color: Colors.white))])),
+              GestureDetector(onTap: _showDPOptions, child: Stack(alignment: Alignment.center, children: [CircleAvatar(radius: 50, backgroundColor: Colors.deepOrange, backgroundImage: myPhotoUrl.isNotEmpty && myPhotoUrl.startsWith('http') ? CachedNetworkImageProvider(optImage(myPhotoUrl)) : null, child: myPhotoUrl.isEmpty ? Text((myDisplayName.isNotEmpty ? myDisplayName[0] : "T").toUpperCase(), style: const TextStyle(fontSize: 35, color: Colors.white)) : null), if (_uploading) const CircleAvatar(radius: 50, backgroundColor: Colors.black54, child: CircularProgressIndicator(color: Colors.white))])),
               Positioned(bottom: 0, right: 0, child: GestureDetector(onTap: _showDPOptions, child: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle), child: const Icon(Icons.camera_alt, size: 16, color: Colors.white)))),
               if (_isMyProfile) Positioned(bottom: 30, left: 75, child: GestureDetector(onTap: _switchAccountDialog, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: Colors.black12)), child: const Icon(Icons.switch_account, size: 16, color: Colors.black)))),
             ]),
