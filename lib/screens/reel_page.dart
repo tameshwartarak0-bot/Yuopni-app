@@ -4,7 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:share_plus/share_plus.dart';
-import '../global.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../global.dart'; // ✅ DATA SAVER - smartOptUrl + optImage sab yahi se
 import 'login_page.dart';
 
 int _toInt(dynamic v) {
@@ -13,14 +14,8 @@ int _toInt(dynamic v) {
   return int.tryParse(v.toString()) ?? 0;
 }
 
-// ✅ DATA SAVER - 540p + Low Quality + Song wali Reel ka Audio hi hata diya
-String optUrl(String u, {bool hasSong = false}) {
-  if (!u.contains('res.cloudinary.com')) return u;
-  if (u.contains('q_auto')) return u;
-  // hasSong = true hai to Video ka apna Audio bekaar hai, ac_none se Audio hi nahi aayega - 30% Data aur bachega
-  String audioPart = hasSong ? ",ac_none" : "";
-  return u.replaceFirst('/upload/', '/upload/q_auto:low,f_auto,w_540,c_limit$audioPart/');
-}
+// ❌ Purana optUrl HATA DIYA - Ab global.dart wala smartOptUrl chalega
+// Ek jagah badlega to Reel + Home + Chat sab jagah badlega
 
 String fmtCount(int n) {
   if (n >= 1000000) return "${(n / 1000000).toStringAsFixed(1)}M";
@@ -84,7 +79,9 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
 
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
   bool get _hasSong => _sUrl.isNotEmpty;
-  String get _vUrl => optUrl((widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim(), hasSong: _hasSong);
+  // ✅ RAW URL - Hamesha Original rakho, Quality banate time smartOptUrl lagayenge
+  // Chat me bhejte time bhi yahi Original jayega, Optimized nahi
+  String get _rawUrl => (widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim();
   String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
   int get _views => _toInt(widget.data['views']);
   bool get _hasSongCheck => _sUrl.isNotEmpty;
@@ -100,9 +97,12 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
   }
 
   Future<void> _initVideo() async {
-    if (_vUrl.isEmpty || _init || _err) return;
+    if (_rawUrl.isEmpty || _init || _err) return;
     try {
-      _vc = VideoPlayerController.networkUrl(Uri.parse(_vUrl));
+      // ✅ YAHI MAIN CHANGE - Video ab Data Saver Quality me chalega
+      // WiFi -> 540p, Mobile Data -> 360p, Song hai to Audio ac_none
+      String finalUrl = await smartOptUrl(_rawUrl, hasSong: _hasSong);
+      _vc = VideoPlayerController.networkUrl(Uri.parse(finalUrl));
       await _vc!.initialize(); await _vc!.setLooping(true);
       if (!mounted) return;
       setState(() => _init = true);
@@ -146,7 +146,7 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
     }
   }
 
-  @override void dispose() { pauseReelsNotifier.removeListener(_onGlobal); _vc?.dispose(); _song.dispose(); super.dispose(); }
+  @override void dispose() { pauseReelsNotifier.removeListener(_onGlobal); _vc?.pause(); _vc?.dispose(); _song.stop(); _song.dispose(); super.dispose(); }
 
   bool _login() {
     if (FirebaseAuth.instance.currentUser == null) { Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage())); return false; }
@@ -166,7 +166,9 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
 
   Future<void> _sendToChat(String chatId, String name) async {
     String? uid = FirebaseAuth.instance.currentUser?.uid;
-    await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({'sender': uid, 'type': 'reel', 'videoUrl': _vUrl, 'postId': widget.docId, 'caption': widget.data['caption'] ?? widget.data['title'] ?? '', 'thumbnail': widget.data['thumbnail'] ?? '', 'songName': widget.data['songName'] ?? 'No Song', 'songUrl': widget.data['songUrl'] ?? '', 'time': FieldValue.serverTimestamp()});
+    // ✅ FIX - Chat me hamesha ORIGINAL URL bhejo, Optimized nahi
+    // Nahi to Chat me kharab Quality wali Reel chalegi
+    await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({'sender': uid, 'type': 'reel', 'videoUrl': _rawUrl, 'postId': widget.docId, 'caption': widget.data['caption'] ?? widget.data['title'] ?? '', 'thumbnail': widget.data['thumbnail'] ?? '', 'songName': widget.data['songName'] ?? 'No Song', 'songUrl': widget.data['songUrl'] ?? '', 'time': FieldValue.serverTimestamp()});
     await FirebaseFirestore.instance.collection('chats').doc(chatId).set({'lastMsg': "🎬 Reel bheji", 'lastTime': FieldValue.serverTimestamp()}, SetOptions(merge: true));
     sendNotification(toUserId: _ownerId, type: 'share', postId: widget.docId);
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("$name ko reel bhej di ✅"), backgroundColor: Colors.green));
@@ -186,7 +188,8 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
           if (parts.length < 2) return const SizedBox();
           String oUid = parts[0] == uid ? parts[1] : parts[0];
           String oName = (d['userNames']?[oUid] ?? "User").toString(); String oPhoto = (d['userPhotos']?[oUid] ?? "").toString();
-          return ListTile(leading: CircleAvatar(radius: 22, backgroundImage: oPhoto.isNotEmpty ? NetworkImage(oPhoto) : null), title: Text(oName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), trailing: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.pink, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), onPressed: () async { Navigator.pop(context); await _sendToChat(snap.data!.docs[i].id, oName); }, child: const Text("Send")));
+          // ✅ DATA SAVER - Share List ki DP bhi Optimize
+          return ListTile(leading: CircleAvatar(radius: 22, backgroundImage: oPhoto.isNotEmpty ? CachedNetworkImageProvider(optImage(oPhoto)) : null), title: Text(oName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), trailing: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.pink, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), onPressed: () async { Navigator.pop(context); await _sendToChat(snap.data!.docs[i].id, oName); }, child: const Text("Send")));
         });
       })),
     ])));
@@ -232,7 +235,8 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
         if (s.hasData && s.data!.exists) { var u = s.data!.data() as Map<String, dynamic>?; name = (u?['username'] ?? name).toString(); photo = (u?['photoUrl'] ?? photo).toString(); }
         if (name.contains('@')) name = 'demo_me';
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [CircleAvatar(radius: 16, backgroundImage: photo.isNotEmpty && photo.startsWith('http') ? NetworkImage(photo) : null), const SizedBox(width: 8), Text("@$name", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
+          // ✅ DATA SAVER - Reel wale ki DP bhi Optimize
+          Row(children: [CircleAvatar(radius: 16, backgroundImage: photo.isNotEmpty && photo.startsWith('http') ? CachedNetworkImageProvider(optImage(photo)) : null), const SizedBox(width: 8), Text("@$name", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
           const SizedBox(height: 8),
           if (cap.isNotEmpty) Text(cap, maxLines: 2, style: const TextStyle(color: Colors.white)),
           Row(children: [const Icon(Icons.music_note, color: Colors.white, size: 14), const SizedBox(width: 5), Expanded(child: Text(songName.isNotEmpty && songName != "No Song" ? songName : 'Original audio - $name', maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)))]),
