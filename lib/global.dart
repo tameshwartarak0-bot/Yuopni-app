@@ -73,22 +73,43 @@ Future<void> sendNotification({
 
 // ==========================================================
 // ✅ DATA SAVER - EK HI JAGAH, SAB JAGAH KAAM KAREGA
-// Yaha badlega to Reel + Home + Profile sab jagah badlega
+// Yaha badlega to Reel + Home + Profile + Chat + Search sab jagah badlega
 // ==========================================================
 
-// Video ke liye - WiFi pe 540p, Mobile Data pe 360p
+// Net ka result yaad rakhenge, har Video pe dobara check nahi hoga
+bool? _isMobileDataCache;
+DateTime? _lastNetCheck;
+
+Future<bool> _isMobileData() async {
+  // 10 second ke andar dobara check mat karo
+  if (_isMobileDataCache != null && _lastNetCheck != null && DateTime.now().difference(_lastNetCheck!).inSeconds < 10) {
+    return _isMobileDataCache!;
+  }
+  try {
+    var conn = await Connectivity().checkConnectivity();
+    _isMobileDataCache = conn.contains(ConnectivityResult.mobile);
+    _lastNetCheck = DateTime.now();
+    return _isMobileDataCache!;
+  } catch (_) {
+    return false; // Net check fail ho to WiFi samjho
+  }
+}
+
+// ✅ VIDEO ke liye - Hamesha await ke saath use karna
+// Example: String finalUrl = await smartOptUrl(rawUrl, hasSong: true);
+// WiFi -> 540p, Mobile Data -> 360p
+// Song hai to Video ka Audio hi hata do - 30% Data bachega
 Future<String> smartOptUrl(String u, {bool hasSong = false}) async {
   if (u.isEmpty) return u;
   if (!u.contains('res.cloudinary.com')) return u;
   if (u.contains('q_auto')) return u;
 
   try {
-    var conn = await Connectivity().checkConnectivity();
-    bool isMobileData = conn.contains(ConnectivityResult.mobile);
+    bool isMobile = await _isMobileData();
 
-    // 👇 BAS YAHI 1 LINE BADALNI HAI AAGE SE
+    // 👇 BAS YAHI 1 LINE BADALNI HAI AAGE SE QUALITY BADALNI HO TO
     // Mobile Data pe 360p, WiFi pe 540p
-    String quality = isMobileData ? "w_360,q_auto:low" : "w_540,q_auto:low";
+    String quality = isMobile ? "w_360,q_auto:low" : "w_540,q_auto:low";
     String audioPart = hasSong ? ",ac_none" : "";
 
     return u.replaceFirst('/upload/', '/upload/$quality,f_auto,c_limit$audioPart/');
@@ -97,7 +118,9 @@ Future<String> smartOptUrl(String u, {bool hasSong = false}) async {
   }
 }
 
-// Photo / Thumbnail ke liye - Hamesha 540p, Data bachega
+// ✅ PHOTO / THUMBNAIL / DP ke liye - await NAHI lagana
+// Example: CachedNetworkImage(imageUrl: optImage(photo))
+// Hamesha 540p, Data bachega
 String optImage(String u) {
   if (u.isEmpty) return u;
   if (!u.contains('res.cloudinary.com')) return u;
