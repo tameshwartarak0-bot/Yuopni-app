@@ -47,12 +47,8 @@ class UploadService {
     await init();
     await _updateNotif(0, "Starting...");
     try {
-      // ✅ FIX - Yaha dobara Compress NAHI karenge.
-      // UploadPage me pehle hi Trim + Compress ho chuka hai.
-      // Dobara Compress karne se Quality kharab hoti thi aur Data/Time double lagta tha.
       File fileToUpload = file;
 
-      // Safety: Agar kisi wajah se bada file aa gaya (30MB se bada) to hi Upload rok do, bada file mat bhejo
       if (isVideo) {
         int size = 0;
         try { size = await fileToUpload.length(); } catch (_) {}
@@ -69,7 +65,6 @@ class UploadService {
       dio.FormData formData = dio.FormData.fromMap({
         'upload_preset': uploadPreset,
         'file': await dio.MultipartFile.fromFile(fileToUpload.path),
-        // ✅ Cloudinary pe hi chota Version bana do - Phone ko dobara mehnat nahi karni padegi
         if (isVideo) 'eager': 'q_auto:low,f_auto,w_540,ac_none',
         if (isVideo) 'eager_async': 'true',
       });
@@ -100,11 +95,24 @@ class UploadService {
       String finalImageUrl = isVideo ? _videoThumb(url) : url;
       String finalThumb = isVideo ? _videoThumb(url) : url;
 
+      // ✅ FIX - Naam aur DP users collection se lo, Auth se nahi
+      var me = FirebaseAuth.instance.currentUser!;
+      String myName = me.displayName ?? "User";
+      String myPhoto = me.photoURL ?? "";
+      try {
+        var myDoc = await FirebaseFirestore.instance.collection('users').doc(me.uid).get();
+        String n = (myDoc.data()?['username'] ?? "").toString().trim();
+        String p = (myDoc.data()?['photoUrl'] ?? myDoc.data()?['photo'] ?? "").toString().trim();
+        if (n.isNotEmpty && !n.contains('@')) myName = n;
+        if (p.isNotEmpty) myPhoto = p;
+      } catch (_) {}
+
       DocumentReference docRef = FirebaseFirestore.instance.collection('posts').doc();
       String docId = docRef.id;
       await docRef.set({
-        'uid': FirebaseAuth.instance.currentUser!.uid,
-        'title': title, 'title_search': title.toLowerCase(), 'title_lower': title.toLowerCase(),
+        'uid': me.uid,
+        'userId': me.uid,
+        'title': title, 'caption': title, 'title_search': title.toLowerCase(), 'title_lower': title.toLowerCase(),
         'description': desc,
         'songName': finalSongName,
         'songUrl': finalSongUrl,
@@ -114,8 +122,8 @@ class UploadService {
         'thumbnail': finalThumb,
         'isVideo': isVideo, 'isLongVideo': isLongVideo,
         'duration': duration,
-        'username': FirebaseAuth.instance.currentUser!.displayName ?? "User",
-        'userPhoto': FirebaseAuth.instance.currentUser!.photoURL ?? "",
+        'username': myName,
+        'userPhoto': myPhoto,
         'createdAt': FieldValue.serverTimestamp(), 'timestamp': FieldValue.serverTimestamp(),
         'likes': [], 'views': 0, 'views_count': 0, 'viewsCount': 0, 'likes_count': 0, 'comments_count': 0,
         'docId': docId, 'shareLink': "https://yuopni.com/video?id=$docId",
