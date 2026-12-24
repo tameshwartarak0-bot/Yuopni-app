@@ -11,7 +11,7 @@ import '../global.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/profile_grid.dart';
 import '../widgets/profile_sheets.dart';
-import 'reel_page.dart';
+import 'reel_page.dart' hide fmtCount;
 import 'login_page.dart';
 
 class ProfilePage extends StatefulWidget {
