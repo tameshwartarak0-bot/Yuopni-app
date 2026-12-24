@@ -18,15 +18,39 @@ class UploadService {
     var response = await request.send();
     var resBody = await response.stream.bytesToString();
     var data = json.decode(resBody);
-    String imageUrl = data['secure_url'];
+    String? imageUrl = data['secure_url'];
+    if (imageUrl == null) {
+      throw Exception(data['error']?['message'] ?? 'Cloudinary upload fail');
+    }
 
-    // 2. Firestore me save
+    // 2. Apna naam aur DP users collection se lo
     var user = FirebaseAuth.instance.currentUser;
+    String username = 'User';
+    String userPhoto = '';
+    if (user != null) {
+      var myDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      username = myDoc.data()?['username'] ?? 'User';
+      userPhoto = myDoc.data()?['photoUrl'] ?? myDoc.data()?['photo'] ?? '';
+    }
+
+    // 3. Firestore me save - wahi naam jo Home dhoondhta hai
     await FirebaseFirestore.instance.collection('posts').add({
+      'mediaUrl': imageUrl,
       'imageUrl': imageUrl,
+      'thumbnail': imageUrl,
       'caption': caption,
+      'title': caption,
+      'username': username,
+      'userPhoto': userPhoto,
+      'userId': user?.uid,
       'uid': user?.uid,
       'email': user?.email,
+      'isVideo': false,
+      'likes': [],
+      'views': 0,
       'createdAt': FieldValue.serverTimestamp(),
     });
   }
