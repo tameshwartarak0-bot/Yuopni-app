@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../services/upload_service.dart';
 
 class CreateSheet extends StatelessWidget {
   const CreateSheet({super.key});
@@ -50,6 +51,7 @@ class _CreateMediaPage extends StatefulWidget {
 
 class _CreateMediaPageState extends State<_CreateMediaPage> {
   File? _file;
+  bool _uploading = false;
   final _caption = TextEditingController();
   final _picker = ImagePicker();
 
@@ -60,6 +62,39 @@ class _CreateMediaPageState extends State<_CreateMediaPage> {
     if (picked != null) setState(() => _file = File(picked.path));
   }
 
+  Future<void> _share() async {
+    if (_file == null || _uploading) return;
+
+    if (widget.type != 'Post') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${widget.type} ka upload abhi jodna baki hai, pehle Post test karo')),
+      );
+      return;
+    }
+
+    setState(() => _uploading = true);
+    try {
+      await UploadService.uploadPost(_file!, _caption.text.trim());
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Post share ho gaya')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Upload fail ho gaya: $e')),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _caption.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -67,15 +102,12 @@ class _CreateMediaPageState extends State<_CreateMediaPage> {
         title: Text('New ${widget.type}'),
         actions: [
           if (_file != null)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('${widget.type} share ho gaya')),
-                );
-              },
-              child: const Text('Share'),
-            ),
+            _uploading
+                ? const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                : TextButton(onPressed: _share, child: const Text('Share')),
         ],
       ),
       body: _file == null
@@ -102,7 +134,7 @@ class _CreateMediaPageState extends State<_CreateMediaPage> {
                 if (widget.type != 'Story')
                   TextField(controller: _caption, maxLines: 3, decoration: const InputDecoration(hintText: 'Caption likho...', border: OutlineInputBorder())),
                 const SizedBox(height: 16),
-                OutlinedButton(onPressed: () => setState(() => _file = null), child: const Text('Dusra select karo')),
+                OutlinedButton(onPressed: _uploading ? null : () => setState(() => _file = null), child: const Text('Dusra select karo')),
               ],
             ),
     );
