@@ -4,14 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
-import '../global.dart'; // ✅ DATA SAVER - optImage + smartOptUrl sab yahi se
+import '../global.dart';
 import 'reel_page.dart';
 import 'login_page.dart';
 
-// ❌ Purana optUrl HATA DIYA - Ab global.dart wala chalega
-// Ek jagah badlega to Home + Chat + Reel sab jagah badlega
-
-// ✅ COUNT FORMAT - 1200 -> 1.2K, 1500000 -> 1.5M
 String fmtCount(int n) {
   if (n >= 1000000) return "${(n / 1000000).toStringAsFixed(1)}M";
   if (n >= 1000) return "${(n / 1000).toStringAsFixed(1)}K";
@@ -80,18 +76,37 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
   bool _showComments = false;
   bool _viewCounted = false;
 
-  // ✅ AB SAB global.dart se - Ek hi jagah se Quality control hogi
-  String get _rawVideo => (widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim();
-  String get _mUrl => optImage((widget.data['mediaUrl'] ?? widget.data['videoUrl'] ?? '').toString().trim());
-  String get _thumb => optImage((widget.data['thumbnail'] ?? widget.data['imageUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim());
+  String get _rawVideo {
+    for (var k in ['videoUrl', 'mediaUrl']) {
+      String v = (widget.data[k] ?? '').toString().trim();
+      if (v.startsWith('http') && v.toLowerCase().contains('.mp4')) return v;
+    }
+    return '';
+  }
+  // ✅ FIX 1 - Photo ka link sahi jagah se lo, .mp4 wala kabhi photo me mat lo
+  String get _mUrl {
+    for (var k in ['mediaUrl', 'imageUrl', 'thumbnail']) {
+      String v = (widget.data[k] ?? '').toString().trim();
+      if (v.startsWith('http') && !v.toLowerCase().contains('.mp4')) return optImage(v);
+    }
+    return '';
+  }
+  // ✅ FIX 2 - Thumbnail na ho to video se hi photo bana lo
+  String get _thumb {
+    String t = (widget.data['thumbnail'] ?? widget.data['imageUrl'] ?? '').toString().trim();
+    if (t.startsWith('http') && !t.toLowerCase().contains('.mp4')) return optImage(t);
+    String v = _rawVideo;
+    if (v.contains('/upload/')) {
+      String made = v.replaceFirst('/upload/', '/upload/so_1,w_540,q_auto,f_jpg/');
+      if (made.toLowerCase().contains('.mp4')) made = made.substring(0, made.toLowerCase().lastIndexOf('.mp4')) + '.jpg';
+      return made;
+    }
+    return '';
+  }
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
   String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
   int get _views => (widget.data['views'] ?? 0) is int ? (widget.data['views'] ?? 0) : int.tryParse((widget.data['views'] ?? "0").toString()) ?? 0;
-  bool get _isVideo {
-    bool v = widget.data['isVideo'] == true;
-    if (!v && _rawVideo.toLowerCase().contains('.mp4')) v = true;
-    return v;
-  }
+  bool get _isVideo => widget.data['isVideo'] == true || _rawVideo.isNotEmpty;
 
   @override void initState() {
     super.initState();
@@ -129,22 +144,30 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
       if (_loading) return;
       setState(() => _loading = true);
       try {
-        // ✅ YAHI MAIN CHANGE HAI - Video ab Data Saver Quality me chalega
         String finalUrl = await smartOptUrl(_rawVideo, hasSong: _sUrl.isNotEmpty);
         _vc = VideoPlayerController.networkUrl(Uri.parse(finalUrl));
         await _vc!.initialize(); await _vc!.setLooping(true);
+        // ✅ FIX 3 - Video dobara chale to gaana bhi shuru se
+        _vc!.addListener(() {
+          if (_sUrl.isEmpty || _vc == null) return;
+          var pos = _vc!.value.position;
+          if (pos.inMilliseconds < 300 && _song.position.inSeconds > 2) {
+            _song.seek(Duration.zero);
+          }
+        });
         if (mounted) setState(() { _init = true; _loading = false; });
       } catch (_) { if (mounted) setState(() => _loading = false); return; }
     }
     if (_vc!.value.isPlaying) {
-      await _vc!.pause(); await _song.pause();
+      await Future.wait([_vc!.pause(), _song.pause()]);
       if (mounted) setState(() => _isPlaying = false);
     } else {
       _addView();
       if (_sUrl.isNotEmpty) {
         await _vc!.setVolume(0);
         if (_curSong != _sUrl) { _curSong = _sUrl; await _song.stop(); await _song.setUrl(_sUrl); }
-        await _vc!.play(); await _song.play();
+        // ✅ FIX 4 - Dono ek saath chale, ek ke baad ek nahi
+        await Future.wait([_vc!.play(), _song.play()]);
       } else {
         await _vc!.setVolume(1.0); await _vc!.play();
       }
@@ -163,6 +186,7 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
 
   void _openReel() {
     _vc?.pause(); _song.pause();
+    if (mounted) setState(() => _isPlaying = false);
     sendNotification(toUserId: _ownerId, type: 'share', postId: widget.docId);
     pauseHomeNotifier.value = true; pauseReelsNotifier.value = false;
     Navigator.push(context, MaterialPageRoute(builder: (_) => ReelPage(myReels: widget.docs, initialIndex: widget.index))).then((_) {
@@ -194,23 +218,26 @@ class _FacebookPostCardState extends State<FacebookPostCard> {
           onDoubleTap: _like,
           child: Container(
             width: double.infinity,
-            constraints: const BoxConstraints(maxHeight: 420),
             color: Colors.black,
             child: _isVideo
               ? Stack(alignment: Alignment.center, children: [
+                  // ✅ FIX 5 - Video pura dabba bhare, patli patti nahi
                   if (_init && _vc != null)
-                    AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: VideoPlayer(_vc!))
-                  else if (_thumb.isNotEmpty && !_thumb.toLowerCase().contains('.mp4'))
-                    CachedNetworkImage(imageUrl: _thumb, width: double.infinity, height: 380, fit: BoxFit.cover, memCacheHeight: 600, memCacheWidth: 800)
+                    SizedBox(width: double.infinity, height: 420, child: ClipRect(child: FittedBox(fit: BoxFit.cover, child: SizedBox(width: _vc!.value.size.width, height: _vc!.value.size.height, child: VideoPlayer(_vc!)))))
+                  else if (_thumb.isNotEmpty)
+                    CachedNetworkImage(imageUrl: _thumb, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 600, memCacheWidth: 800, placeholder: (_, __) => Container(height: 420, color: Colors.grey[900], child: const Center(child: CircularProgressIndicator(color: Colors.white54))), errorWidget: (_, __, ___) => Container(height: 420, color: Colors.grey[900], child: const Icon(Icons.play_circle_fill, color: Colors.white54, size: 60)))
                   else
-                    Container(height: 380, color: Colors.grey[900], child: const Icon(Icons.play_circle_fill, color: Colors.white54, size: 60)),
+                    Container(height: 420, color: Colors.grey[900], child: const Icon(Icons.play_circle_fill, color: Colors.white54, size: 60)),
                   if (_loading) const CircularProgressIndicator(color: Colors.white),
                   if (!_isPlaying && !_loading)
                     Container(decoration: const BoxDecoration(color: Colors.black38, shape: BoxShape.circle), padding: const EdgeInsets.all(10), child: const Icon(Icons.play_arrow, color: Colors.white, size: 40)),
                   if (_isPlaying) const Positioned(top: 10, right: 10, child: Icon(Icons.volume_up, color: Colors.white, size: 20)),
                   Positioned(bottom: 8, left: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)), child: Row(children: [const Icon(Icons.visibility, color: Colors.white, size: 14), const SizedBox(width: 4), Text("${fmtCount(_views)} views", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))]))),
                 ])
-              : CachedNetworkImage(imageUrl: _mUrl, width: double.infinity, fit: BoxFit.cover, memCacheHeight: 800, memCacheWidth: 800),
+              // ✅ FIX 6 - Photo na aaye to kaala nahi, wajah dikhe
+              : _mUrl.isEmpty
+                  ? Container(height: 300, color: Colors.grey[900], child: const Center(child: Text('Photo ka link nahi mila', style: TextStyle(color: Colors.white54))))
+                  : CachedNetworkImage(imageUrl: _mUrl, width: double.infinity, height: 420, fit: BoxFit.cover, memCacheHeight: 800, memCacheWidth: 800, placeholder: (_, __) => Container(height: 420, color: Colors.grey[900], child: const Center(child: CircularProgressIndicator(color: Colors.white54))), errorWidget: (_, __, ___) => Image.network(_mUrl, width: double.infinity, height: 420, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(height: 420, color: Colors.grey[900], child: const Center(child: Text('Photo load nahi hui', style: TextStyle(color: Colors.white54)))))),
           ),
         ),
         Padding(
