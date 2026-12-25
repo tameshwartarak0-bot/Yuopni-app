@@ -20,8 +20,8 @@ class CreateSheet extends StatelessWidget {
             const SizedBox(height: 8),
             _tile(context, Icons.grid_on_outlined, 'Post', 'Gallery se photo, caption ke saath', const UploadPage()),
             _tile(context, Icons.movie_outlined, 'Reel', 'Video chalegi, song lagega, trim hoga', const UploadPage()),
-            _tile(context, Icons.camera_alt_outlined, 'Camera', 'Beauty, filter, sticker ke saath photo lo', const ARFilterPage()),
-            _tile(context, Icons.add_circle_outline, 'Story', 'Camera se photo lo', const CameraPage()
+            _tile(context, Icons.camera_alt_outlined, 'Camera', 'Beauty, filter, sticker ke saath photo lo', const CameraPage()),
+            _tile(context, Icons.add_circle_outline, 'Story', 'Camera se photo lo', const CameraPage()),
             _tile(context, Icons.sensors_outlined, 'Live', 'Live jao', const _LivePage()),
           ],
         ),
