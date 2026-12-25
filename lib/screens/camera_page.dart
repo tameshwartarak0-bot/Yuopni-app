@@ -51,7 +51,6 @@ class _CameraPageState extends State<CameraPage> {
   Size? _imageSize;
   final List<String> _stickers = ["None", "Glasses", "Dog", "Crown", "Heart", "Sparkle", "Angel"];
 
-  // ✅ 23 Effect - naam, nishan, filter number, sticker, beauty kitni
   int _selectedEffect = 1;
   final List<Map<String, dynamic>> _effects = [
     {"name": "Normal", "icon": "✨", "filter": 0, "sticker": "None", "beauty": 0.0},
@@ -99,11 +98,11 @@ class _CameraPageState extends State<CameraPage> {
   }
 
   ColorFilter get _autoBeautyFilter {
-    List<double> base = List<double>.from(_filters[_selectedFilter]['m'] as List);
+    List<double> base = (_filters[_selectedFilter]['m'] as List).map((e) => (e as num).toDouble()).toList();
     double b = _beautyLevel * 20;
     double s = 1.0 + (_beautyLevel * 0.10);
     List<double> beauty = [s,0,0,0,b, 0,s,0,0,b, 0,0,s,0,b, 0,0,0,1,0];
-    List<double> out = List.filled(20, 0);
+    List<double> out = List<double>.filled(20, 0.0);
     for (int row = 0; row < 4; row++) {
       for (int col = 0; col < 4; col++) {
         double sum = 0;
@@ -171,7 +170,6 @@ class _CameraPageState extends State<CameraPage> {
     double scale = scaleX > scaleY ? scaleX : scaleY;
     double offX = (screen.width - _imageSize!.width * scale) / 2;
     double offY = (screen.height - _imageSize!.height * scale) / 2;
-
     for (var face in _faces) {
       final r = face.boundingBox;
       double w = r.width * scale;
@@ -179,16 +177,10 @@ class _CameraPageState extends State<CameraPage> {
       double left = r.left * scale + offX;
       double top = r.top * scale + offY;
       if (isFront) left = screen.width - left - w;
-
       if (_selectedSticker == "Glasses") {
-        out.add(Positioned(
-          left: left - w * 0.06, top: top + h * 0.24,
-          width: w * 1.12, height: w * 0.42,
-          child: CustomPaint(painter: _GlassesPainter()),
-        ));
+        out.add(Positioned(left: left - w * 0.06, top: top + h * 0.24, width: w * 1.12, height: w * 0.42, child: CustomPaint(painter: _GlassesPainter())));
         continue;
       }
-
       String emoji = _stickerEmoji(_selectedSticker);
       if (emoji.isEmpty) continue;
       double eTop = top - h * 0.35, eLeft = left + w * 0.05, eW = w * 0.9, fontSize = w * 0.65;
@@ -224,11 +216,7 @@ class _CameraPageState extends State<CameraPage> {
     _audio.setLoopMode(LoopMode.one);
   }
 
-  CameraController _makeCam() => CameraController(
-        _cameras[_selectedCam], ResolutionPreset.high,
-        enableAudio: true,
-        imageFormatGroup: ImageFormatGroup.nv21,
-      );
+  CameraController _makeCam() => CameraController(_cameras[_selectedCam], ResolutionPreset.high, enableAudio: true, imageFormatGroup: ImageFormatGroup.nv21);
 
   Future<void> _initCamOnce() async {
     try {
@@ -425,13 +413,10 @@ class _CameraPageState extends State<CameraPage> {
           Row(children: [const Icon(Icons.face_retouching_natural, color: Colors.white, size: 16), const SizedBox(width: 8), Text("Beauty ${(_beautyLevel * 100).toInt()}%", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))]),
           Slider(value: _beautyLevel, min: 0, max: 1, activeColor: Colors.pink, inactiveColor: Colors.white24, onChanged: (v) => setState(() => _beautyLevel = v)),
         ])),
-        // ✅ Neeche khiskane wale 23 Effect, Instagram jaise gol-gol
         Positioned(
           bottom: 125, left: 0, right: 0, height: 82,
           child: Column(children: [
-            Text(_effects[_selectedEffect]['name'] as String,
-                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold,
-                    shadows: [Shadow(color: Colors.black, blurRadius: 4)])),
+            Text(_effects[_selectedEffect]['name'] as String, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold, shadows: [Shadow(color: Colors.black, blurRadius: 4)])),
             const SizedBox(height: 6),
             Expanded(
               child: ListView.builder(
@@ -445,13 +430,8 @@ class _CameraPageState extends State<CameraPage> {
                     child: Container(
                       width: 56, height: 56,
                       margin: const EdgeInsets.symmetric(horizontal: 5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: sel ? Colors.pink : Colors.black54,
-                        border: Border.all(color: sel ? Colors.white : Colors.white38, width: sel ? 3 : 1.5),
-                      ),
-                      child: Center(child: Text(_effects[i]['icon'] as String,
-                          style: TextStyle(fontSize: sel ? 26 : 21))),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: sel ? Colors.pink : Colors.black54, border: Border.all(color: sel ? Colors.white : Colors.white38, width: sel ? 3 : 1.5)),
+                      child: Center(child: Text(_effects[i]['icon'] as String, style: TextStyle(fontSize: sel ? 26 : 21))),
                     ),
                   );
                 },
@@ -482,16 +462,8 @@ class _GlassesPainter extends CustomPainter {
     final shine = Paint()..color = Colors.white.withOpacity(0.18)..style = PaintingStyle.fill;
     double w = size.width, h = size.height;
     double lensW = w * 0.42, lensH = h * 0.92;
-    RRect leftLens = RRect.fromRectAndCorners(
-      Rect.fromLTWH(w * 0.02, h * 0.04, lensW, lensH),
-      topLeft: Radius.circular(w * 0.04), topRight: Radius.circular(w * 0.04),
-      bottomLeft: Radius.circular(w * 0.10), bottomRight: Radius.circular(w * 0.08),
-    );
-    RRect rightLens = RRect.fromRectAndCorners(
-      Rect.fromLTWH(w * 0.56, h * 0.04, lensW, lensH),
-      topLeft: Radius.circular(w * 0.04), topRight: Radius.circular(w * 0.04),
-      bottomLeft: Radius.circular(w * 0.08), bottomRight: Radius.circular(w * 0.10),
-    );
+    RRect leftLens = RRect.fromRectAndCorners(Rect.fromLTWH(w * 0.02, h * 0.04, lensW, lensH), topLeft: Radius.circular(w * 0.04), topRight: Radius.circular(w * 0.04), bottomLeft: Radius.circular(w * 0.10), bottomRight: Radius.circular(w * 0.08));
+    RRect rightLens = RRect.fromRectAndCorners(Rect.fromLTWH(w * 0.56, h * 0.04, lensW, lensH), topLeft: Radius.circular(w * 0.04), topRight: Radius.circular(w * 0.04), bottomLeft: Radius.circular(w * 0.08), bottomRight: Radius.circular(w * 0.10));
     canvas.drawRect(Rect.fromLTWH(0, h * 0.10, w * 0.05, h * 0.16), frame);
     canvas.drawRect(Rect.fromLTWH(w * 0.95, h * 0.10, w * 0.05, h * 0.16), frame);
     canvas.drawRect(Rect.fromLTWH(w * 0.42, h * 0.16, w * 0.16, h * 0.14), frame);
