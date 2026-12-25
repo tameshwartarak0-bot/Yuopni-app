@@ -1,77 +1,17 @@
-name: Build Yuopni APK
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-  actions: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '17'
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          flutter-version: '3.35.4'
-          cache: true
-
-      - name: Decode Keystore
-        run: |
-          if [ -f android/app/keystore.b64 ]; then
-            base64 --decode android/app/keystore.b64 > android/app/upload-keystore.jks
-            ls -lh android/app/upload-keystore.jks
-          else
-            echo "keystore.b64 not found, build will use debug keystore"
-          fi
-
-      - name: Create key.properties
-        run: |
-          if [ -f android/app/upload-keystore.jks ]; then
-            echo "storeFile=upload-keystore.jks" > android/key.properties
-            echo "storePassword=yuopni123" >> android/key.properties
-            echo "keyPassword=yuopni123" >> android/key.properties
-            echo "keyAlias=yuopni" >> android/key.properties
-            cp android/key.properties android/app/key.properties
-            echo "key.properties created"
-          else
-            echo "No keystore found, skipping key.properties"
-            rm -f android/key.properties android/app/key.properties
-          fi
-
-      - name: Clean & Get Packages
-        run: |
-          flutter clean
-          flutter --version
-          flutter pub get
-
-      - name: Build APK - Instagram jaisa Chhota + Split
-        run: flutter build apk --release --split-per-abi
-
-      - name: Upload APKs - 3 chhote APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: yuopni-apk-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-*-release.apk
-          retention-days: 7
-
   cleanup:
     needs: build
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Delete Old Workflow Runs
+      - name: Delete Old Workflow Runs - Sirf 3 bache
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh run list --workflow "Build Yuopni APK" --repo ${{ github.repository }} --limit 100 --json databaseId,headBranch,status --jq '.[] | select((.headBranch == "master" or .headBranch == "main") and .status == "completed" and .databaseId != ${{ github.run_id }}) | .databaseId' | tail -n +4 | while read run_id; do
-            echo "Deleting old run $run_id"
-            gh run delete $run_id --confirm || true
-          done
+          echo "Purane build dhoondh raha hu..."
+          gh api "repos/${{ github.repository }}/actions/runs?per_page=100" \
+            --jq '[.workflow_runs[] | select(.name == "Build Yuopni APK")] | sort_by(.created_at) | reverse | .[3:] | .[].id' \
+          | while read run_id; do
+              echo "Deleting old run $run_id"
+              gh api -X DELETE "repos/${{ github.repository }}/actions/runs/$run_id" || echo "Delete nahi hua: $run_id"
+            done
+          echo "Saafai ho gayi, sirf 3 bache"
