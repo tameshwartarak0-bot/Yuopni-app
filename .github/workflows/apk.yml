@@ -1,3 +1,68 @@
+name: Build Yuopni APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.35.4'
+          cache: true
+
+      - name: Decode Keystore
+        run: |
+          if [ -f android/app/keystore.b64 ]; then
+            base64 --decode android/app/keystore.b64 > android/app/upload-keystore.jks
+            ls -lh android/app/upload-keystore.jks
+          else
+            echo "keystore.b64 not found, build will use debug keystore"
+          fi
+
+      - name: Create key.properties
+        run: |
+          if [ -f android/app/upload-keystore.jks ]; then
+            echo "storeFile=upload-keystore.jks" > android/key.properties
+            echo "storePassword=yuopni123" >> android/key.properties
+            echo "keyPassword=yuopni123" >> android/key.properties
+            echo "keyAlias=yuopni" >> android/key.properties
+            cp android/key.properties android/app/key.properties
+            echo "key.properties created"
+          else
+            echo "No keystore found, skipping key.properties"
+            rm -f android/key.properties android/app/key.properties
+          fi
+
+      - name: Clean & Get Packages
+        run: |
+          flutter clean
+          flutter --version
+          flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuopni-apk-${{ github.run_number }}
+          path: build/app/outputs/flutter-apk/app-*-release.apk
+          retention-days: 7
+
   cleanup:
     needs: build
     if: always()
