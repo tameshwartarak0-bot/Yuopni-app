@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -68,12 +69,17 @@ class ReelItem extends StatefulWidget {
 }
 
 class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin {
-  @override bool get wantKeepAlive => true;
+  // Purani reel peeche zinda mat rakho, net aur memory khaati hai
+  @override bool get wantKeepAlive => false;
   VideoPlayerController? _vc; final AudioPlayer _song = AudioPlayer();
   bool _init = false, _err = false, _liked = false, _popup = false;
   bool _starting = false, _wantPlay = false;
+  bool _pausedForSong = false; // song atka hai isliye video roka hai
   int _likes = 0; String _curSong = "";
   bool _viewCounted = false;
+  Timer? _syncTimer;
+  StreamSubscription<PlayerState>? _songSub;
+  Duration _lastPos = Duration.zero;
 
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
   bool get _hasSong => _sUrl.isNotEmpty;
@@ -87,6 +93,7 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
     var uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid != null) _liked = (widget.data['likes'] as List?)?.contains(uid) ?? false;
     _song.setLoopMode(LoopMode.one);
+    _songSub = _song.playerStateStream.listen(_onSong);
     if (widget.isActive) _initVideo();
     pauseReelsNotifier.addListener(_onGlobal);
   }
@@ -99,7 +106,6 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
       _vc!.addListener(_onVideo);
       await _vc!.initialize(); await _vc!.setLooping(true);
       await _vc!.setVolume(_hasSong ? 0 : 1.0);
-      // Gaana pehle se load karke rakho, bajao mat
       if (_hasSong && _curSong != _sUrl) {
         _curSong = _sUrl;
         try { await _song.setUrl(_sUrl); } catch (_) {}
@@ -110,15 +116,39 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
     } catch (_) { if (mounted) setState(() => _err = true); }
   }
 
-  // Video atke to gaana roko, video chale to gaana video se mila ke chalao
+  // Video atke to gaana roko, video chale to gaana mila ke chalao
   void _onVideo() {
     if (_vc == null || !mounted || !_hasSong || !_wantPlay) return;
     if (!widget.isActive || _popup || pauseReelsNotifier.value) return;
+    if (_pausedForSong) return; // video humne khud roka hai song ke liye
     var v = _vc!.value;
+    // Video loop hua, dobara shuru se: song ko bhi wahi le jao
+    if (_lastPos.inMilliseconds > 1000 && v.position.inMilliseconds < _lastPos.inMilliseconds - 1000) {
+      _lastPos = v.position;
+      if (v.isPlaying) _syncSong();
+      return;
+    }
+    _lastPos = v.position;
     if (v.isBuffering || !v.isPlaying) {
       if (_song.playing) _song.pause();
     } else if (v.isPlaying && !_song.playing && !_starting) {
       _syncSong();
+    }
+  }
+
+  // ✅ Naya: Song atke to video roko, song taiyaar ho to dono saath chalao
+  void _onSong(PlayerState st) async {
+    if (!mounted || !_hasSong || !_wantPlay || _vc == null) return;
+    if (!widget.isActive || _popup || pauseReelsNotifier.value) return;
+    if (st.processingState == ProcessingState.buffering || st.processingState == ProcessingState.loading) {
+      if (_vc!.value.isPlaying) {
+        _pausedForSong = true;
+        await _vc!.pause();
+      }
+    } else if (st.processingState == ProcessingState.ready && _pausedForSong) {
+      _pausedForSong = false;
+      await _vc!.play();
+      await _syncSong();
     }
   }
 
@@ -127,17 +157,40 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
     _starting = true;
     try {
       if (_curSong != _sUrl) { _curSong = _sUrl; await _song.setUrl(_sUrl); }
-      // Gaane ko video ki jagah par le jao, shuru se mat bajao
       var pos = _vc!.value.position;
       var dur = _song.duration;
       if (dur != null && dur.inMilliseconds > 0) {
         pos = Duration(milliseconds: pos.inMilliseconds % dur.inMilliseconds);
       }
       await _song.seek(pos);
-      if (_wantPlay && widget.isActive && _vc!.value.isPlaying) {
+      if (_wantPlay && widget.isActive && _vc!.value.isPlaying && !_pausedForSong) {
         await _song.play();
       }
     } catch (_) {} finally { _starting = false; }
+  }
+
+  // ✅ Naya: Thodi-thodi der me taal mila ke dekho, bigdi ho to sudharo
+  void _startSyncTimer() {
+    _syncTimer?.cancel();
+    if (!_hasSong) return;
+    _syncTimer = Timer.periodic(const Duration(milliseconds: 800), (_) async {
+      if (!mounted || !_wantPlay || _vc == null || _starting || _pausedForSong) return;
+      if (!widget.isActive || _popup) return;
+      var v = _vc!.value;
+      if (!v.isPlaying || v.isBuffering) return;
+      if (!_song.playing) { _syncSong(); return; }
+      var dur = _song.duration;
+      if (dur == null || dur.inMilliseconds == 0) return;
+      int expected = v.position.inMilliseconds % dur.inMilliseconds;
+      int diff = (_song.position.inMilliseconds - expected).abs();
+      // Loop ke kinare par ulta hisaab mat lagao
+      if (diff > dur.inMilliseconds - 1500) return;
+      if (diff > 900) {
+        _starting = true;
+        try { await _song.seek(Duration(milliseconds: expected)); } catch (_) {}
+        _starting = false;
+      }
+    });
   }
 
   void _addView() {
@@ -149,20 +202,23 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
   Future<void> _play() async {
     if (_vc == null || !mounted || pauseReelsNotifier.value || !widget.isActive || _popup) return;
     _wantPlay = true;
+    _pausedForSong = false;
     _addView();
     try {
       await _vc!.setVolume(_hasSong ? 0 : 1.0);
       if (!_hasSong) { await _song.pause(); }
-      // Pehle video chalao, gaana _onVideo apne aap mila ke chalayega
       if (!_vc!.value.isPlaying) await _vc!.play();
       if (_hasSong && _vc!.value.isPlaying && !_vc!.value.isBuffering) {
         await _syncSong();
       }
+      _startSyncTimer();
     } catch (_) {}
   }
 
   Future<void> _pause() async {
     _wantPlay = false;
+    _pausedForSong = false;
+    _syncTimer?.cancel();
     try { await _song.pause(); } catch (_) {}
     try { await _vc?.pause(); } catch (_) {}
   }
@@ -182,6 +238,8 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
   @override void dispose() {
     pauseReelsNotifier.removeListener(_onGlobal);
     _wantPlay = false;
+    _syncTimer?.cancel();
+    _songSub?.cancel();
     _vc?.removeListener(_onVideo);
     _vc?.pause(); _vc?.dispose(); _song.stop(); _song.dispose();
     super.dispose();
