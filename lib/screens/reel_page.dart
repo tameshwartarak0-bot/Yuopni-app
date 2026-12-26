@@ -5,7 +5,7 @@ import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import '../global.dart'; // ✅ DATA SAVER - smartOptUrl + optImage sab yahi se
+import '../global.dart';
 import 'login_page.dart';
 
 int _toInt(dynamic v) {
@@ -13,9 +13,6 @@ int _toInt(dynamic v) {
   if (v is double) return v.toInt();
   return int.tryParse(v.toString()) ?? 0;
 }
-
-// ❌ Purana optUrl HATA DIYA - Ab global.dart wala smartOptUrl chalega
-// Ek jagah badlega to Reel + Home + Chat sab jagah badlega
 
 String fmtCount(int n) {
   if (n >= 1000000) return "${(n / 1000000).toStringAsFixed(1)}M";
@@ -74,17 +71,15 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
   @override bool get wantKeepAlive => true;
   VideoPlayerController? _vc; final AudioPlayer _song = AudioPlayer();
   bool _init = false, _err = false, _liked = false, _popup = false;
+  bool _starting = false, _wantPlay = false;
   int _likes = 0; String _curSong = "";
   bool _viewCounted = false;
 
   String get _sUrl => (widget.data['songUrl'] ?? '').toString().trim();
   bool get _hasSong => _sUrl.isNotEmpty;
-  // ✅ RAW URL - Hamesha Original rakho, Quality banate time smartOptUrl lagayenge
-  // Chat me bhejte time bhi yahi Original jayega, Optimized nahi
   String get _rawUrl => (widget.data['videoUrl'] ?? widget.data['mediaUrl'] ?? '').toString().trim();
   String get _ownerId => (widget.data['userId'] ?? widget.data['uid'] ?? '').toString();
   int get _views => _toInt(widget.data['views']);
-  bool get _hasSongCheck => _sUrl.isNotEmpty;
 
   @override void initState() {
     super.initState();
@@ -97,17 +92,52 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
   }
 
   Future<void> _initVideo() async {
-    if (_rawUrl.isEmpty || _init || _err) return;
+    if (_rawUrl.isEmpty || _init || _err || _vc != null) return;
     try {
-      // ✅ YAHI MAIN CHANGE - Video ab Data Saver Quality me chalega
-      // WiFi -> 540p, Mobile Data -> 360p, Song hai to Audio ac_none
       String finalUrl = await smartOptUrl(_rawUrl, hasSong: _hasSong);
       _vc = VideoPlayerController.networkUrl(Uri.parse(finalUrl));
+      _vc!.addListener(_onVideo);
       await _vc!.initialize(); await _vc!.setLooping(true);
+      await _vc!.setVolume(_hasSong ? 0 : 1.0);
+      // Gaana pehle se load karke rakho, bajao mat
+      if (_hasSong && _curSong != _sUrl) {
+        _curSong = _sUrl;
+        try { await _song.setUrl(_sUrl); } catch (_) {}
+      }
       if (!mounted) return;
       setState(() => _init = true);
       if (widget.isActive) _play();
     } catch (_) { if (mounted) setState(() => _err = true); }
+  }
+
+  // Video atke to gaana roko, video chale to gaana video se mila ke chalao
+  void _onVideo() {
+    if (_vc == null || !mounted || !_hasSong || !_wantPlay) return;
+    if (!widget.isActive || _popup || pauseReelsNotifier.value) return;
+    var v = _vc!.value;
+    if (v.isBuffering || !v.isPlaying) {
+      if (_song.playing) _song.pause();
+    } else if (v.isPlaying && !_song.playing && !_starting) {
+      _syncSong();
+    }
+  }
+
+  Future<void> _syncSong() async {
+    if (_starting || _vc == null) return;
+    _starting = true;
+    try {
+      if (_curSong != _sUrl) { _curSong = _sUrl; await _song.setUrl(_sUrl); }
+      // Gaane ko video ki jagah par le jao, shuru se mat bajao
+      var pos = _vc!.value.position;
+      var dur = _song.duration;
+      if (dur != null && dur.inMilliseconds > 0) {
+        pos = Duration(milliseconds: pos.inMilliseconds % dur.inMilliseconds);
+      }
+      await _song.seek(pos);
+      if (_wantPlay && widget.isActive && _vc!.value.isPlaying) {
+        await _song.play();
+      }
+    } catch (_) {} finally { _starting = false; }
   }
 
   void _addView() {
@@ -118,21 +148,24 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
 
   Future<void> _play() async {
     if (_vc == null || !mounted || pauseReelsNotifier.value || !widget.isActive || _popup) return;
+    _wantPlay = true;
     _addView();
     try {
-      if (_hasSongCheck) {
-        await _vc!.setVolume(0);
-        if (_curSong != _sUrl) { _curSong = _sUrl; await _song.stop(); await _song.setUrl(_sUrl); }
-        if (!_vc!.value.isPlaying) await _vc!.play();
-        if (!_song.playing) { await _song.seek(Duration.zero); await _song.play(); }
-      } else {
-        await _vc!.setVolume(1.0); await _song.stop(); _curSong = "";
-        if (!_vc!.value.isPlaying) await _vc!.play();
+      await _vc!.setVolume(_hasSong ? 0 : 1.0);
+      if (!_hasSong) { await _song.pause(); }
+      // Pehle video chalao, gaana _onVideo apne aap mila ke chalayega
+      if (!_vc!.value.isPlaying) await _vc!.play();
+      if (_hasSong && _vc!.value.isPlaying && !_vc!.value.isBuffering) {
+        await _syncSong();
       }
     } catch (_) {}
   }
 
-  Future<void> _pause() async { try { await _vc?.pause(); } catch (_) {} try { await _song.pause(); } catch (_) {} }
+  Future<void> _pause() async {
+    _wantPlay = false;
+    try { await _song.pause(); } catch (_) {}
+    try { await _vc?.pause(); } catch (_) {}
+  }
 
   void _onGlobal() {
     if (!mounted || _vc == null || !_init) return;
@@ -146,7 +179,13 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
     }
   }
 
-  @override void dispose() { pauseReelsNotifier.removeListener(_onGlobal); _vc?.pause(); _vc?.dispose(); _song.stop(); _song.dispose(); super.dispose(); }
+  @override void dispose() {
+    pauseReelsNotifier.removeListener(_onGlobal);
+    _wantPlay = false;
+    _vc?.removeListener(_onVideo);
+    _vc?.pause(); _vc?.dispose(); _song.stop(); _song.dispose();
+    super.dispose();
+  }
 
   bool _login() {
     if (FirebaseAuth.instance.currentUser == null) { Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginPage())); return false; }
@@ -166,8 +205,6 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
 
   Future<void> _sendToChat(String chatId, String name) async {
     String? uid = FirebaseAuth.instance.currentUser?.uid;
-    // ✅ FIX - Chat me hamesha ORIGINAL URL bhejo, Optimized nahi
-    // Nahi to Chat me kharab Quality wali Reel chalegi
     await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({'sender': uid, 'type': 'reel', 'videoUrl': _rawUrl, 'postId': widget.docId, 'caption': widget.data['caption'] ?? widget.data['title'] ?? '', 'thumbnail': widget.data['thumbnail'] ?? '', 'songName': widget.data['songName'] ?? 'No Song', 'songUrl': widget.data['songUrl'] ?? '', 'time': FieldValue.serverTimestamp()});
     await FirebaseFirestore.instance.collection('chats').doc(chatId).set({'lastMsg': "🎬 Reel bheji", 'lastTime': FieldValue.serverTimestamp()}, SetOptions(merge: true));
     sendNotification(toUserId: _ownerId, type: 'share', postId: widget.docId);
@@ -188,7 +225,6 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
           if (parts.length < 2) return const SizedBox();
           String oUid = parts[0] == uid ? parts[1] : parts[0];
           String oName = (d['userNames']?[oUid] ?? "User").toString(); String oPhoto = (d['userPhotos']?[oUid] ?? "").toString();
-          // ✅ DATA SAVER - Share List ki DP bhi Optimize
           return ListTile(leading: CircleAvatar(radius: 22, backgroundImage: oPhoto.isNotEmpty ? CachedNetworkImageProvider(optImage(oPhoto)) : null), title: Text(oName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), trailing: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.pink, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), onPressed: () async { Navigator.pop(context); await _sendToChat(snap.data!.docs[i].id, oName); }, child: const Text("Send")));
         });
       })),
@@ -235,7 +271,6 @@ class _ReelItemState extends State<ReelItem> with AutomaticKeepAliveClientMixin 
         if (s.hasData && s.data!.exists) { var u = s.data!.data() as Map<String, dynamic>?; name = (u?['username'] ?? name).toString(); photo = (u?['photoUrl'] ?? photo).toString(); }
         if (name.contains('@')) name = 'demo_me';
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // ✅ DATA SAVER - Reel wale ki DP bhi Optimize
           Row(children: [CircleAvatar(radius: 16, backgroundImage: photo.isNotEmpty && photo.startsWith('http') ? CachedNetworkImageProvider(optImage(photo)) : null), const SizedBox(width: 8), Text("@$name", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
           const SizedBox(height: 8),
           if (cap.isNotEmpty) Text(cap, maxLines: 2, style: const TextStyle(color: Colors.white)),
