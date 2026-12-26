@@ -18,7 +18,6 @@ class UploadService {
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     await _notif.initialize(
         const InitializationSettings(android: android));
-    // Android 13+ me notification ki permission maangna zaroori hai
     try {
       await _notif
           .resolvePlatformSpecificImplementation<
@@ -79,6 +78,40 @@ class UploadService {
     }
   }
 
+  // ✅ Naya: Apple wala song pehle Cloudinary par daalo,
+  // phir video ke andar mila ke ek hi file ka link banao.
+  // Kuch gadbad ho to khaali lautao, purana tareeka chalega.
+  static Future<String> _mergeSong(
+      dio.Dio dioClient, String videoUrl, String songUrl) async {
+    try {
+      await _updateNotif(96, "Song mila raha hai...");
+      // 1. Song download karo
+      var songRes = await dioClient.get<List<int>>(songUrl,
+          options: dio.Options(responseType: dio.ResponseType.bytes));
+      List<int> bytes = songRes.data ?? [];
+      if (bytes.isEmpty) return "";
+      // 2. Song Cloudinary par daalo (audio bhi video wale khane me jaata hai)
+      dio.FormData songForm = dio.FormData.fromMap({
+        'upload_preset': uploadPreset,
+        'file': dio.MultipartFile.fromBytes(bytes, filename: 'song.m4a'),
+      });
+      var up = await dioClient.post(
+        "https://api.cloudinary.com/v1_1/$cloudName/video/upload",
+        data: songForm,
+      );
+      String pid = (up.data?['public_id'] ?? "").toString();
+      if (pid.isEmpty) return "";
+      // 3. Video ki apni awaz band, upar song ki layer
+      String layerId = pid.replaceAll('/', ':');
+      String merged = videoUrl.replaceFirst('/upload/',
+          '/upload/e_volume:-100/l_audio:$layerId/fl_layer_apply/');
+      if (merged == videoUrl) return "";
+      return merged;
+    } catch (_) {
+      return "";
+    }
+  }
+
   static Future<void> startUpload({
     required File file,
     required bool isVideo,
@@ -109,7 +142,6 @@ class UploadService {
       dioClient.options.receiveTimeout = const Duration(minutes: 5);
       dioClient.options.sendTimeout = const Duration(minutes: 5);
 
-      // Dhyaan: eager wali line hata di, unsigned upload me wo mana hai
       dio.FormData formData = dio.FormData.fromMap({
         'upload_preset': uploadPreset,
         'file': await dio.MultipartFile.fromFile(file.path),
@@ -119,7 +151,7 @@ class UploadService {
         "https://api.cloudinary.com/v1_1/$cloudName/${isVideo ? "video" : "image"}/upload",
         data: formData,
         onSendProgress: (s, t) {
-          if (t != 0) _updateNotif(s / t * 100, "Uploading...");
+          if (t != 0) _updateNotif(s / t * 90, "Uploading...");
         },
       );
 
@@ -130,6 +162,18 @@ class UploadService {
 
       String finalSongName = (songName == "No Song") ? "No Song" : songName;
       String finalSongUrl = (songName == "No Song") ? "" : songUrl.trim();
+      String thumb = isVideo ? _videoThumb(url) : url;
+      bool merged = false;
+
+      // ✅ Song hai to video me mila do. Mil gaya to songUrl khaali,
+      // reel ek hi player se chalegi, taal nahi bigdegi.
+      if (isVideo && finalSongUrl.isNotEmpty) {
+        String mergedUrl = await _mergeSong(dioClient, url, finalSongUrl);
+        if (mergedUrl.isNotEmpty) {
+          url = mergedUrl;
+          merged = true;
+        }
+      }
 
       var me = FirebaseAuth.instance.currentUser!;
       String myName = me.displayName ?? "User";
@@ -157,11 +201,13 @@ class UploadService {
         'title_lower': title.toLowerCase(),
         'description': desc,
         'songName': finalSongName,
-        'songUrl': finalSongUrl,
+        // Mila hua hai to khaali, nahi mila to purana alag wala
+        'songUrl': merged ? "" : finalSongUrl,
+        'songMerged': merged,
         'mediaUrl': url,
         'videoUrl': isVideo ? url : "",
-        'imageUrl': isVideo ? _videoThumb(url) : url,
-        'thumbnail': isVideo ? _videoThumb(url) : url,
+        'imageUrl': thumb,
+        'thumbnail': thumb,
         'isVideo': isVideo,
         'isLongVideo': isLongVideo,
         'duration': duration,
