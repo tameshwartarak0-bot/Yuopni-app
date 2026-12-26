@@ -79,23 +79,15 @@ class _ChatPageState extends State<ChatPage> {
           'createdAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       }
-      var chatRef = FirebaseFirestore.instance.collection('chats').doc(chatId);
-      var snap = await chatRef.get();
-      if (!snap.exists) {
-        await chatRef.set({
-          'chatId': chatId, 'participants': [myUid, widget.otherUid],
-          'userNames': {myUid: myName, widget.otherUid: widget.otherUsername},
-          'userPhotos': {myUid: myPhoto, widget.otherUid: widget.otherPhoto},
-          'lastMsg': "", 'lastMessage': "", 'lastTime': FieldValue.serverTimestamp(),
-        });
-      } else {
-        // participants har baar sahi karke likho, purani chat bhi sudhar jayegi
-        await chatRef.set({
-          'participants': [myUid, widget.otherUid],
-          'userNames': {myUid: myName, widget.otherUid: widget.otherUsername},
-          'userPhotos': {myUid: myPhoto, widget.otherUid: widget.otherPhoto},
-        }, SetOptions(merge: true));
-      }
+      // ✅ Poochho mat ki chat hai ya nahi, nahi hone par Firebase
+      // permission-denied bolta hai aur naya chat banta hi nahi.
+      // Seedha likho: hoga to jud jayega, nahi hoga to ban jayega.
+      await FirebaseFirestore.instance.collection('chats').doc(chatId).set({
+        'chatId': chatId,
+        'participants': [myUid, widget.otherUid],
+        'userNames': {myUid: myName, widget.otherUid: widget.otherUsername},
+        'userPhotos': {myUid: myPhoto, widget.otherUid: widget.otherPhoto},
+      }, SetOptions(merge: true));
       if (mounted) setState(() => _ready = true);
     } catch (e) {
       print("chat init error $e");
@@ -109,7 +101,6 @@ class _ChatPageState extends State<ChatPage> {
     _msgCtrl.clear();
     String curUid = FirebaseAuth.instance.currentUser!.uid;
     try {
-      // Pehle chat pakka banao, phir message bhejo
       await _ensureChatExists();
       await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
         'sender': curUid, 'type': 'text', 'text': text, 'time': FieldValue.serverTimestamp(),
@@ -402,7 +393,6 @@ class _FullChatReelPageState extends State<FullChatReelPage> {
     }
   }
 
-  // ✅ Back aate hi sab band - Background me kuch nahi chalega
   @override
   void dispose() {
     _vc?.pause();
