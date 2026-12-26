@@ -10,7 +10,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:dio/dio.dart' as dio;
 import 'package:http/http.dart' as http;
 import 'user_profile_view_page.dart';
-import '../global.dart'; // 
+import '../global.dart'; //
 
 class ChatPage extends StatefulWidget {
   final String otherUid;
@@ -30,6 +30,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _sending = false;
   bool _ready = false;
   bool _showEmoji = false;
+  int _retry = 0;
 
   static const String cloudName = "b7qkm3lk";
   static const String uploadPreset = "yuopni_upload";
@@ -44,7 +45,7 @@ class _ChatPageState extends State<ChatPage> {
     List<String> ids = [myUid, widget.otherUid];
     ids.sort();
     chatId = ids.join("_");
-    _ready = true;
+    // _ready yaha true nahi karna, pehle chat bane, phir message padho
     _ensureChatExists();
   }
 
@@ -88,15 +89,17 @@ class _ChatPageState extends State<ChatPage> {
           'lastMsg': "", 'lastMessage': "", 'lastTime': FieldValue.serverTimestamp(),
         });
       } else {
+        // participants har baar sahi karke likho, purani chat bhi sudhar jayegi
         await chatRef.set({
+          'participants': [myUid, widget.otherUid],
           'userNames': {myUid: myName, widget.otherUid: widget.otherUsername},
           'userPhotos': {myUid: myPhoto, widget.otherUid: widget.otherPhoto},
         }, SetOptions(merge: true));
       }
-      if (mounted) setState(() {});
+      if (mounted) setState(() => _ready = true);
     } catch (e) {
       print("chat init error $e");
-      if (mounted) setState(() {});
+      if (mounted) setState(() => _ready = true);
     }
   }
 
@@ -106,6 +109,8 @@ class _ChatPageState extends State<ChatPage> {
     _msgCtrl.clear();
     String curUid = FirebaseAuth.instance.currentUser!.uid;
     try {
+      // Pehle chat pakka banao, phir message bhejo
+      await _ensureChatExists();
       await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
         'sender': curUid, 'type': 'text', 'text': text, 'time': FieldValue.serverTimestamp(),
       });
@@ -121,11 +126,12 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _sendGif(String url, bool isSticker) async {
     String curUid = FirebaseAuth.instance.currentUser!.uid;
     try {
+      await _ensureChatExists();
       await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
         'sender': curUid, 'type': isSticker ? 'sticker' : 'gif', 'mediaUrl': url, 'time': FieldValue.serverTimestamp(),
       });
       await FirebaseFirestore.instance.collection('chats').doc(chatId).set({
-        'lastMsg': isSticker ? "✨ Sticker" : "🎬 GIF", 'lastMessage': isSticker ? "✨ Sticker" : "🎬 GIF", 'lastTime': FieldValue.serverTimestamp(),
+        'lastMsg': isSticker ? "✨ Sticker" : "🎬 GIF", 'lastMessage': isSticker ? "✨ Sticker" : "🎬 GIF", 'lastTime': FieldValue.serverTimestamp(), 'participants': [curUid, widget.otherUid],
       }, SetOptions(merge: true));
       _scrollToBottom();
     } catch (e) {
@@ -200,11 +206,12 @@ class _ChatPageState extends State<ChatPage> {
       String url = await _uploadToCloudinary(File(file.path), isVideo);
       String thumb = url;
       if (isVideo && url.contains('cloudinary')) thumb = url.replaceAll(".mp4", ".jpg").replaceFirst("/video/upload/", "/video/upload/so_0,w_400,h_700,c_fill/");
+      await _ensureChatExists();
       await FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').add({
         'sender': curUid, 'type': isVideo ? 'video' : 'image', 'mediaUrl': url, 'videoUrl': url, 'thumbnail': thumb, 'time': FieldValue.serverTimestamp(),
       });
       await FirebaseFirestore.instance.collection('chats').doc(chatId).set({
-        'lastMsg': isVideo ? "📹 Video" : "📷 Photo", 'lastMessage': isVideo ? "📹 Video" : "📷 Photo", 'lastTime': FieldValue.serverTimestamp(),
+        'lastMsg': isVideo ? "📹 Video" : "📷 Photo", 'lastMessage': isVideo ? "📹 Video" : "📷 Photo", 'lastTime': FieldValue.serverTimestamp(), 'participants': [curUid, widget.otherUid],
       }, SetOptions(merge: true));
       _scrollToBottom();
     } catch (e) {
@@ -289,9 +296,9 @@ class _ChatPageState extends State<ChatPage> {
       backgroundColor: Colors.black,
       appBar: AppBar(backgroundColor: Colors.black, title: GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileViewPage(userId: widget.otherUid))), child: Row(children: [GestureDetector(onTap: _showFullDP, child: CircleAvatar(backgroundImage: widget.otherPhoto.isNotEmpty && widget.otherPhoto.startsWith('http') ? CachedNetworkImageProvider(optImage(widget.otherPhoto)) : null, radius: 18, backgroundColor: Colors.grey[800], child: widget.otherPhoto.isEmpty ? Text(widget.otherUsername.isNotEmpty ? widget.otherUsername[0].toUpperCase() : "U") : null)), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold), maxLines: 1), const Text("Profile dekhne ke liye touch karo", style: TextStyle(color: Colors.white38, fontSize: 11))]))])), iconTheme: const IconThemeData(color: Colors.white)),
       body: Column(children: [
-        Expanded(child: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').orderBy('time', descending: false).snapshots(), builder: (c, snap) {
+        Expanded(child: StreamBuilder<QuerySnapshot>(key: ValueKey(_retry), stream: FirebaseFirestore.instance.collection('chats').doc(chatId).collection('messages').orderBy('time', descending: false).snapshots(), builder: (c, snap) {
           if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: Colors.pink));
-          if (snap.hasError) return Center(child: Text("Error: ${snap.error}", style: const TextStyle(color: Colors.white54)));
+          if (snap.hasError) return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Text("Chat load nahi hua", style: TextStyle(color: Colors.white54)), const SizedBox(height: 12), ElevatedButton(onPressed: () async { await _ensureChatExists(); if (mounted) setState(() => _retry++); }, child: const Text("Dobara try karo"))]));
           var docs = snap.data!.docs;
           if (docs.isEmpty) return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [CircleAvatar(radius: 40, backgroundImage: widget.otherPhoto.isNotEmpty ? CachedNetworkImageProvider(optImage(widget.otherPhoto)) : null, backgroundColor: Colors.grey[800]), const SizedBox(height: 12), Text(widget.otherUsername, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 4), const Text("Abhi koi Message nahi - Hi bhejo 👋", style: TextStyle(color: Colors.white54))]));
           if (docs.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
