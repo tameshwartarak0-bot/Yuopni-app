@@ -256,16 +256,6 @@ class _CameraPageState extends State<CameraPage> {
               borderRadius: BorderRadius.circular(20)),
             child: Text(_fmt(_sec), style: const TextStyle(
               color: Colors.white, fontWeight: FontWeight.bold))))),
-        Positioned(bottom: 215, left: 20, right: 20, child: Column(children: [
-          Row(children: [const Icon(Icons.face_retouching_natural,
-              color: Colors.white, size: 16), const SizedBox(width: 8),
-            Text("Beauty ${(_beauty * 100).toInt()}%",
-              style: const TextStyle(color: Colors.white,
-                fontSize: 12, fontWeight: FontWeight.bold))]),
-          Slider(value: _beauty, min: 0, max: 1, activeColor: Colors.pink,
-            inactiveColor: Colors.white24,
-            onChanged: (v) => setState(() => _beauty = v)),
-        ])),
         Positioned(bottom: 125, left: 0, right: 0, height: 82, child: Column(children: [
           Text(camEffects[_effect][0] as String, style: const TextStyle(
             color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
