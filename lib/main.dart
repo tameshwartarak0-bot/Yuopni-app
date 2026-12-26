@@ -3,7 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'notification_service.dart';
 import 'screens/demo_page.dart';
 import 'screens/main_screen.dart';
 import 'screens/reel_page.dart';
@@ -12,6 +14,10 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Sirf Firebase - Supabase pura hata diya
   await Firebase.initializeApp();
+
+  // Notification chalu karo - Like, Comment, Share, Follow
+  FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
+  await NotificationService.init();
 
   // Cloudinary ko yaha add karne ki zaroorat nahi hai
   // Wo upload_page.dart me cloudName + preset se hi chal jayega
